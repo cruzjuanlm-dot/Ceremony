@@ -264,6 +264,10 @@ export type TimelineSegment =
   | "reception"
   | "after";
 
+/** Day-of progress for one cue. The planned time stays on `time`. */
+export const DAY_OF_MARKS = ["upcoming", "started", "done", "delayed"] as const;
+export type DayOfMark = (typeof DAY_OF_MARKS)[number];
+
 /** One line of the wedding-day run of show. */
 export interface TimelineItem {
   id: string;
@@ -278,6 +282,16 @@ export interface TimelineItem {
   /** Who runs it — a vendor booking or a free-text person ("Maid of honor"). */
   owner: string;
   notes: string;
+  /**
+   * Day-of mark. "upcoming" is the plan, untouched.
+   * A delay is stored beside this and does not rewrite `time`.
+   */
+  dayStatus: DayOfMark;
+  /**
+   * Minutes this cue runs late. Zero is on time.
+   * Later cues move by the sum. A blank older save becomes zero.
+   */
+  delayMin: number;
 }
 
 export type RsvpStatus = "pending" | "attending" | "declined";

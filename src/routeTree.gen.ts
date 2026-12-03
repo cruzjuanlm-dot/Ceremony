@@ -20,6 +20,7 @@ import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppStudioRouteImport } from './routes/_app/studio'
 import { Route as AppVendorsRouteImport } from './routes/_app/vendors'
+import { Route as DayOfWeddingIdRouteImport } from './routes/day-of.$weddingId'
 import { Route as PortalTokenRouteImport } from './routes/portal.$token'
 import { Route as AppWeddingsIndexRouteImport } from './routes/_app/weddings.index'
 import { Route as AppWeddingsWeddingIdRouteImport } from './routes/_app/weddings.$weddingId'
@@ -78,6 +79,11 @@ const AppVendorsRoute = AppVendorsRouteImport.update({
   path: '/vendors',
   getParentRoute: () => AppRouteRoute,
 } as any)
+const DayOfWeddingIdRoute = DayOfWeddingIdRouteImport.update({
+  id: '/day-of/$weddingId',
+  path: '/day-of/$weddingId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PortalTokenRoute = PortalTokenRouteImport.update({
   id: '/portal/$token',
   path: '/portal/$token',
@@ -105,6 +111,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AppSettingsRoute
   '/studio': typeof AppStudioRoute
   '/vendors': typeof AppVendorsRoute
+  '/day-of/$weddingId': typeof DayOfWeddingIdRoute
   '/portal/$token': typeof PortalTokenRoute
   '/weddings/$weddingId': typeof AppWeddingsWeddingIdRoute
   '/weddings/': typeof AppWeddingsIndexRoute
@@ -120,6 +127,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AppSettingsRoute
   '/studio': typeof AppStudioRoute
   '/vendors': typeof AppVendorsRoute
+  '/day-of/$weddingId': typeof DayOfWeddingIdRoute
   '/portal/$token': typeof PortalTokenRoute
   '/weddings/$weddingId': typeof AppWeddingsWeddingIdRoute
   '/weddings': typeof AppWeddingsIndexRoute
@@ -137,6 +145,7 @@ export interface FileRoutesById {
   '/_app/settings': typeof AppSettingsRoute
   '/_app/studio': typeof AppStudioRoute
   '/_app/vendors': typeof AppVendorsRoute
+  '/day-of/$weddingId': typeof DayOfWeddingIdRoute
   '/portal/$token': typeof PortalTokenRoute
   '/_app/weddings/$weddingId': typeof AppWeddingsWeddingIdRoute
   '/_app/weddings/': typeof AppWeddingsIndexRoute
@@ -154,6 +163,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/studio'
     | '/vendors'
+    | '/day-of/$weddingId'
     | '/portal/$token'
     | '/weddings/$weddingId'
     | '/weddings/'
@@ -169,6 +179,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/studio'
     | '/vendors'
+    | '/day-of/$weddingId'
     | '/portal/$token'
     | '/weddings/$weddingId'
     | '/weddings'
@@ -185,6 +196,7 @@ export interface FileRouteTypes {
     | '/_app/settings'
     | '/_app/studio'
     | '/_app/vendors'
+    | '/day-of/$weddingId'
     | '/portal/$token'
     | '/_app/weddings/$weddingId'
     | '/_app/weddings/'
@@ -193,6 +205,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRouteRoute: typeof AppRouteRouteWithChildren
+  DayOfWeddingIdRoute: typeof DayOfWeddingIdRoute
   PortalTokenRoute: typeof PortalTokenRoute
 }
 
@@ -275,6 +288,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppVendorsRouteImport
       parentRoute: typeof AppRouteRoute
     }
+    '/day-of/$weddingId': {
+      id: '/day-of/$weddingId'
+      path: '/day-of/$weddingId'
+      fullPath: '/day-of/$weddingId'
+      preLoaderRoute: typeof DayOfWeddingIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/portal/$token': {
       id: '/portal/$token'
       path: '/portal/$token'
@@ -334,6 +354,7 @@ const AppRouteRouteWithChildren = AppRouteRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRouteRoute: AppRouteRouteWithChildren,
+  DayOfWeddingIdRoute: DayOfWeddingIdRoute,
   PortalTokenRoute: PortalTokenRoute,
 }
 export const routeTree = rootRouteImport

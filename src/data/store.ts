@@ -1,18 +1,19 @@
 import { normalizePortalShare } from "~/lib/portal";
 
 import { seedDataset } from "./seed";
-import type {
-  Booking,
-  BudgetLine,
-  Client,
-  Dataset,
-  FeeModel,
-  Plan,
-  PortalShare,
-  TableName,
-  Tables,
-  TimelineItem,
-  Workspace,
+import {
+  DAY_OF_MARKS,
+  type Booking,
+  type BudgetLine,
+  type Client,
+  type Dataset,
+  type FeeModel,
+  type Plan,
+  type PortalShare,
+  type TableName,
+  type Tables,
+  type TimelineItem,
+  type Workspace,
 } from "./types";
 
 /**
@@ -28,10 +29,12 @@ import type {
  */
 
 /**
- * v9 — a wedding can have a read-only couple view (`portalShares`).
- * The newest readable key from v4 through v9 wins, and that blob is copied forward.
+ * v10 — a timeline cue can be marked started, done, or late (`dayStatus`, `delayMin`).
+ * A missing mark is upcoming. A missing or unusable delay is zero, which is on time.
+ * The newest readable key from v4 through v10 wins, and that blob is copied forward.
  * Older keys are left in place.
  *
+ * v9 added a read-only couple view (`portalShares`).
  * v8 added sub-events. A budget line, vendor booking, or timeline cue can point at one.
  * Those links stay blank, and the list stays empty, until someone sets them.
  * v7 added service-charge and tax percents. Blank stays blank — it is not zero.
@@ -43,7 +46,7 @@ import type {
  * Anything older than v4, or unreadable, is re-seeded.
  * Running the migration twice changes nothing the second time.
  */
-const VERSION = 9;
+const VERSION = 10;
 const OLDEST_VERSION = 4;
 const PLAN_KEY = "ceremony-demo:plan";
 const dataKey = (plan: Plan, version = VERSION) => `ceremony-demo:v${version}:${plan}`;
@@ -54,6 +57,7 @@ const FEE_MODELS: readonly FeeModel[] = ["flat", "percent", "hybrid", "hourly"];
  * Fill fields an older save doesn't have.
  * A legacy `planningFee` becomes a flat fee. Service charge, tax, and sub-event
  * links stay blank. Missing tip envelopes and couple-view rows become empty lists.
+ * A timeline cue with no day-of mark is upcoming, and a missing delay is zero.
  * Unknown couple-view sections are dropped, and a share for a missing wedding is removed.
  */
 export function migrateDemoDataset(raw: Dataset): { data: Dataset; changed: boolean } {
@@ -119,16 +123,34 @@ export function migrateDemoDataset(raw: Dataset): { data: Dataset; changed: bool
   }
   if (Array.isArray(tables.timeline)) {
     for (const row of tables.timeline) {
-      const legacy = row as TimelineItem;
-      if (legacy.subEventId === undefined) {
-        legacy.subEventId = null;
-        changed = true;
-      }
+      if (migrateTimelineCue(row)) changed = true;
     }
   }
 
   if (migratePortalShares(tables, plan)) changed = true;
   return { data: raw, changed };
+}
+
+const DAY_OF_MARK_SET = new Set<string>(DAY_OF_MARKS);
+
+/** A cue from an older save has no day-of mark. Upcoming and zero minutes late match "not touched". */
+function migrateTimelineCue(row: TimelineItem): boolean {
+  let changed = false;
+  if (row.subEventId === undefined) {
+    row.subEventId = null;
+    changed = true;
+  }
+  if (!DAY_OF_MARK_SET.has(row.dayStatus)) {
+    row.dayStatus = "upcoming";
+    changed = true;
+  }
+  const delay = row.delayMin;
+  const clean = typeof delay === "number" && Number.isFinite(delay) && delay >= 0 ? Math.round(delay) : 0;
+  if (row.delayMin !== clean) {
+    row.delayMin = clean;
+    changed = true;
+  }
+  return changed;
 }
 
 function migratePortalShares(tables: Dataset["tables"], plan: Plan): boolean {
