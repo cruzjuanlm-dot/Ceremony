@@ -24,6 +24,34 @@ function cue(partial: Partial<CueSchedule> & Pick<CueSchedule, "id" | "time">): 
   };
 }
 
+test("repeated +15 steps accumulate delay, undo, and never rewrite the planned time", () => {
+  const ceremony = cue({
+    id: "ceremony",
+    time: "17:30",
+    durationMin: 35,
+    dayStatus: "delayed",
+    delayMin: delayWhenMarkedLate(0),
+  });
+  const photos = cue({ id: "photos", time: "18:05", durationMin: 25 });
+  expect(ceremony.delayMin).toBe(15);
+
+  const at15 = shiftTimeline([ceremony, photos]);
+  expect(at15.find((c) => c.id === "ceremony")).toMatchObject({ plannedStart: "17:30", liveStart: "17:45", ownDelayMin: 15 });
+  expect(at15.find((c) => c.id === "photos")).toMatchObject({ plannedStart: "18:05", liveStart: "18:20", shiftMin: 15 });
+
+  let slip = adjustDelay(ceremony.delayMin, 15);
+  expect(slip).toBe(30);
+  const at30 = shiftTimeline([{ ...ceremony, delayMin: slip }, photos]);
+  expect(at30.find((c) => c.id === "ceremony")).toMatchObject({ plannedStart: "17:30", liveStart: "18:00", ownDelayMin: 30 });
+  expect(at30.find((c) => c.id === "photos")).toMatchObject({ plannedStart: "18:05", liveStart: "18:35", shiftMin: 30 });
+
+  slip = adjustDelay(slip, -15);
+  expect(slip).toBe(15);
+  const back = shiftTimeline([{ ...ceremony, delayMin: slip }, photos]);
+  expect(back.find((c) => c.id === "photos")).toMatchObject({ liveStart: "18:20", shiftMin: 15 });
+  expect(back.every((c) => c.plannedStart === (c.id === "ceremony" ? "17:30" : "18:05"))).toBe(true);
+});
+
 test("a late cue moves itself and every cue after it", () => {
   const live = shiftTimeline([
     cue({ id: "a", time: "16:00", durationMin: 30 }),
