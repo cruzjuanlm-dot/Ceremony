@@ -59,6 +59,8 @@ export function AddTimelineItemButton({
       owner: form.owner.trim(),
       notes: "",
       subEventId: form.subEventId,
+      dayStatus: "upcoming",
+      delayMin: 0,
     });
     setForm(blank());
     setOpen(false);

@@ -670,6 +670,8 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
           location: it.location,
           owner: it.owner,
           notes: "",
+          dayStatus: "upcoming",
+          delayMin: 0,
         });
       }
     }
