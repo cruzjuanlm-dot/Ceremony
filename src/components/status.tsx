@@ -1,4 +1,4 @@
-import type { BookingStage, ClientStatus, DocumentStatus, RsvpStatus } from "~/data/types";
+import type { ApprovalStatus, BookingStage, ClientStatus, DocumentStatus, RsvpStatus } from "~/data/types";
 import type { PaymentState } from "~/lib/finance";
 import {
   CLIENT_STATUS_LABEL,
@@ -67,3 +67,18 @@ const DOC_TONE: Record<DocumentStatus, Tone> = {
 export const DocStatusChip = ({ status }: { status: DocumentStatus }) => (
   <Chip tone={DOC_TONE[status]}>{DOC_STATUS_LABEL[status]}</Chip>
 );
+
+const APPROVAL_TONE: Record<Exclude<ApprovalStatus, "none">, Tone> = {
+  pending: "warn",
+  approved: "good",
+  changes: "bad",
+};
+const APPROVAL_LABEL: Record<Exclude<ApprovalStatus, "none">, string> = {
+  pending: "Needs approval",
+  approved: "Approved",
+  changes: "Changes requested",
+};
+export const ApprovalChip = ({ status }: { status: ApprovalStatus }) => {
+  if (status === "none") return null;
+  return <Chip tone={APPROVAL_TONE[status]}>{APPROVAL_LABEL[status]}</Chip>;
+};

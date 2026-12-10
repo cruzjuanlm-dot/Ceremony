@@ -2,6 +2,7 @@ import { ExternalLink } from "lucide-react";
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@libretto-ui/table";
 
+import { ApprovalMark } from "~/components/approval-mark";
 import { EmptyState } from "~/components/kit";
 import { DocStatusChip } from "~/components/status";
 import { useRows } from "~/data/hooks";
@@ -40,7 +41,12 @@ export function DocumentsTab({ wedding: w }: { wedding: Wedding }) {
           const vendor = d.vendorId ? vendors.find((v) => v.id === d.vendorId) : undefined;
           return (
             <TableRow key={d.id}>
-              <TableCell className="max-w-72 truncate font-medium">{d.title}</TableCell>
+              <TableCell className="max-w-72 font-medium">
+                <div className="truncate">{d.title}</div>
+                {d.weddingId && (
+                  <ApprovalMark table="documents" id={d.id} approval={d.approval} comment={d.approvalComment} item={d.title} />
+                )}
+              </TableCell>
               <TableCell className="text-muted-foreground">{DOC_KIND_LABEL[d.kind]}</TableCell>
               <TableCell className="max-w-48 truncate text-muted-foreground">{vendor?.name ?? "—"}</TableCell>
               <TableCell>

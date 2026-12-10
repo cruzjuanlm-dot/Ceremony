@@ -1,4 +1,4 @@
-import type { BudgetLine, Booking, FeeTerms, Guest, Payment } from "~/data/types";
+import type { BudgetLine, Booking, FeeTerms, Guest, LinePayment, Payment } from "~/data/types";
 
 /**
  * Ceremony's money math — the ONE place it lives (same rule as Libretto's finance.ts).
@@ -195,6 +195,50 @@ export function budgetByCategory(lines: BudgetLine[]): CategoryBudget[] {
     map.set(l.category, row);
   }
   return [...map.values()].sort((a, b) => b.projected - a.projected);
+}
+
+export interface LinePaid {
+  /** All-in projected. Null when estimate and actual are both blank. */
+  projected: number | null;
+  paid: number;
+  /** projected − paid. Null when the line has no number yet. */
+  remaining: number | null;
+}
+
+/** What the couple has recorded against one budget line. Scheduled installments are separate. */
+export function linePaid(line: BudgetLine, payments: readonly LinePayment[]): LinePaid {
+  const paid = payments.reduce((sum, payment) => (payment.budgetLineId === line.id ? sum + payment.amount : sum), 0);
+  if (line.estimate == null && line.actual == null) return { projected: null, paid, remaining: null };
+  const projected = priced(line, line.actual ?? line.estimate).allIn;
+  return { projected, paid, remaining: projected - paid };
+}
+
+export interface BudgetPaidTotals {
+  /** Dollars recorded against these lines. Zero is a real amount once a plan exists. */
+  paid: number;
+  /**
+   * All-in projected minus every recorded payment on these lines.
+   * Null when no line has an estimate or an actual. Blank is not zero.
+   * Negative means the records are past the plan.
+   */
+  remaining: number | null;
+}
+
+/**
+ * Paid versus still to pay for a set of budget lines.
+ * A payment whose line is not in `lines` is ignored, so another wedding cannot move this total.
+ * Service charge and tax are included, the same way `budgetSummary` counts them.
+ */
+export function budgetPaidTotals(lines: readonly BudgetLine[], payments: readonly LinePayment[]): BudgetPaidTotals {
+  const ids = new Set(lines.map((line) => line.id));
+  let paid = 0;
+  for (const payment of payments) {
+    if (ids.has(payment.budgetLineId)) paid += payment.amount;
+  }
+  const known = lines.filter((line) => line.estimate != null || line.actual != null);
+  if (known.length === 0) return { paid, remaining: null };
+  const projected = known.reduce((sum, line) => sum + priced(line, line.actual ?? line.estimate).allIn, 0);
+  return { paid, remaining: projected - paid };
 }
 
 export type PaymentState = "paid" | "overdue" | "due_soon" | "scheduled";

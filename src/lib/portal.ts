@@ -1,5 +1,7 @@
+import type { ApprovalTable } from "~/data/couple-access";
 import {
   PORTAL_MODULES,
+  type ApprovalStatus,
   type Booking,
   type BudgetLine,
   type Client,
@@ -7,6 +9,7 @@ import {
   type DocumentRecord,
   type Email,
   type Guest,
+  type LinePayment,
   type MealChoice,
   type Payment,
   type Plan,
@@ -21,8 +24,10 @@ import {
 
 import {
   budgetByCategory,
+  budgetPaidTotals,
   budgetSummary,
   guestSummary,
+  linePaid,
   paymentState,
   paymentTotals,
   todayIso,
@@ -37,6 +42,9 @@ import { CEREMONY_LABEL, DOC_KIND_LABEL, SEGMENT_LABEL, VENDOR_CATEGORY_LABEL, c
  * This function is the boundary: anything it does not put on the result cannot
  * show up on the couple's screen. Internal notes, other weddings, and the
  * planner's email log stay on the input side.
+ *
+ * Writes do not go through this function. The couple page calls `applyCoupleWrite`,
+ * which only accepts their tasks, a pending approval, or a demo payment on their lines.
  */
 
 export const PORTAL_MODULE_LABEL: Record<PortalModule, string> = {
@@ -104,6 +112,8 @@ export interface PortalSource {
   budgetLines: BudgetLine[];
   payments: Payment[];
   guests: Guest[];
+  /** Demo payments the couple recorded against budget lines. */
+  linePayments?: LinePayment[];
   /** Passed so a test can pin "today". The screen uses the real day. */
   today?: string;
   /** Accepted and ignored. Present so a test can prove notes never cross the boundary. */
@@ -118,6 +128,26 @@ export interface PortalTaskRow {
   done: boolean;
   phase: string;
   overdue: boolean;
+  coupleNote: string;
+}
+
+export interface PortalApprovalRow {
+  id: string;
+  table: ApprovalTable;
+  title: string;
+  kind: string;
+  status: Exclude<ApprovalStatus, "none">;
+  comment: string;
+}
+
+export interface PortalBudgetLineRow {
+  id: string;
+  category: string;
+  description: string;
+  projected: number | null;
+  paid: number;
+  remaining: number | null;
+  records: { id: string; amount: number; paidOn: string; memo: string }[];
 }
 
 export interface PortalTimelineRow {
@@ -178,9 +208,15 @@ export interface PortalBudget {
   target: number;
   /** Null when the wedding has no lines yet. Zero would mean a real $0 plan. */
   projected: number | null;
+  /** target − projected. Negative means over the target. */
   remaining: number | null;
   overBudget: boolean;
+  /** Demo payments recorded on these lines. */
+  paid: number;
+  /** Projected minus paid. Null when no line has a number yet. */
+  leftToPay: number | null;
   categories: { category: string; projected: number }[];
+  lines: PortalBudgetLineRow[];
 }
 
 export interface OpenPortal {
@@ -199,6 +235,7 @@ export interface OpenPortal {
   countdown: string;
   phase: WeddingPhase;
   tasks?: PortalTaskRow[];
+  approvals: PortalApprovalRow[];
   timeline?: PortalTimelineRow[];
   files?: PortalFileRow[];
   budget?: PortalBudget;
@@ -243,6 +280,7 @@ export function projectCouplePortal(source: PortalSource): CouplePortal {
           done: t.done,
           phase: t.phase,
           overdue: !t.done && !!t.dueDate && t.dueDate < today,
+          coupleNote: t.coupleNote ?? "",
         }))
         .sort((a, b) => {
           if (a.done !== b.done) return a.done ? 1 : -1;
@@ -284,7 +322,9 @@ export function projectCouplePortal(source: PortalSource): CouplePortal {
     : undefined;
 
   const lines = own(source.budgetLines);
-  const budget = shows(share, "budget") ? coupleBudget(lines, wedding.budgetTarget) : undefined;
+  const linePayments = (source.linePayments ?? []).filter((payment) => payment.weddingId === wedding.id);
+  const budget = shows(share, "budget") ? coupleBudget(lines, linePayments, wedding.budgetTarget) : undefined;
+  const approvals = coupleApprovals(source, wedding.id);
 
   const payments = shows(share, "payments")
     ? {
@@ -356,6 +396,7 @@ export function projectCouplePortal(source: PortalSource): CouplePortal {
     countdown: countdownLabel(daysUntil(wedding, today)),
     phase: weddingPhase(wedding, today),
     tasks,
+    approvals,
     timeline,
     files,
     budget,
@@ -365,10 +406,36 @@ export function projectCouplePortal(source: PortalSource): CouplePortal {
   };
 }
 
-function coupleBudget(lines: BudgetLine[], target: number): PortalBudget {
+function coupleBudget(lines: BudgetLine[], payments: LinePayment[], target: number): PortalBudget {
   const categories = budgetByCategory(lines).map((c) => ({ category: c.category, projected: c.projected }));
+  const paidTotals = budgetPaidTotals(lines, payments);
+  const portalLines = lines
+    .map((line) => {
+      const paid = linePaid(line, payments);
+      return {
+        id: line.id,
+        category: line.category,
+        description: line.description,
+        projected: paid.projected,
+        paid: paid.paid,
+        remaining: paid.remaining,
+        records: payments
+          .filter((payment) => payment.budgetLineId === line.id)
+          .map((payment) => ({ id: payment.id, amount: payment.amount, paidOn: payment.paidOn, memo: payment.memo })),
+      };
+    })
+    .sort((a, b) => (a.category < b.category ? -1 : a.category > b.category ? 1 : a.description < b.description ? -1 : 1));
   if (lines.length === 0) {
-    return { target, projected: null, remaining: null, overBudget: false, categories };
+    return {
+      target,
+      projected: null,
+      remaining: null,
+      overBudget: false,
+      paid: 0,
+      leftToPay: null,
+      categories,
+      lines: portalLines,
+    };
   }
   const summary = budgetSummary(lines, target);
   return {
@@ -376,8 +443,63 @@ function coupleBudget(lines: BudgetLine[], target: number): PortalBudget {
     projected: summary.projected,
     remaining: summary.remaining,
     overBudget: summary.overBudget,
+    paid: paidTotals.paid,
+    leftToPay: paidTotals.remaining,
     categories,
+    lines: portalLines,
   };
+}
+
+const APPROVAL_RANK: Record<Exclude<ApprovalStatus, "none">, number> = { pending: 0, changes: 1, approved: 2 };
+
+function readApproval(status: string | undefined): ApprovalStatus {
+  return status === "pending" || status === "approved" || status === "changes" ? status : "none";
+}
+
+function coupleApprovals(source: PortalSource, weddingId: string): PortalApprovalRow[] {
+  const rows: PortalApprovalRow[] = [];
+  for (const line of source.budgetLines) {
+    if (line.weddingId !== weddingId) continue;
+    const status = readApproval(line.approval);
+    if (status === "none") continue;
+    rows.push({
+      id: line.id,
+      table: "budgetLines",
+      title: line.description || line.category,
+      kind: line.category,
+      status,
+      comment: line.approvalComment ?? "",
+    });
+  }
+  const vendorById = new Map(source.vendors.map((vendor) => [vendor.id, vendor]));
+  for (const booking of source.bookings) {
+    if (booking.weddingId !== weddingId) continue;
+    const status = readApproval(booking.approval);
+    if (status === "none") continue;
+    const vendor = vendorById.get(booking.vendorId);
+    rows.push({
+      id: booking.id,
+      table: "bookings",
+      title: vendor?.name ?? "Vendor",
+      kind: vendor ? VENDOR_CATEGORY_LABEL[vendor.category] : "Vendor",
+      status,
+      comment: booking.approvalComment ?? "",
+    });
+  }
+  for (const doc of source.documents) {
+    if (doc.weddingId !== weddingId) continue;
+    const status = readApproval(doc.approval);
+    if (status === "none") continue;
+    rows.push({
+      id: doc.id,
+      table: "documents",
+      title: doc.title,
+      kind: DOC_KIND_LABEL[doc.kind],
+      status,
+      comment: doc.approvalComment ?? "",
+    });
+  }
+  return rows.sort((a, b) => APPROVAL_RANK[a.status] - APPROVAL_RANK[b.status] || (a.title < b.title ? -1 : 1));
 }
 
 function paymentSide(rows: Payment[], today: string): PortalPaymentSide {

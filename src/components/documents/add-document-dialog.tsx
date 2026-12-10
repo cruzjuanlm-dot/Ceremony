@@ -8,7 +8,7 @@ import { Label } from "@libretto-ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@libretto-ui/select";
 
 import { useInsert, useRows, useWorkspace } from "~/data/hooks";
-import type { DocumentKind, DocumentStatus } from "~/data/types";
+import { blankApproval, type DocumentKind, type DocumentStatus } from "~/data/types";
 import { DOC_KIND_LABEL, DOC_STATUS_LABEL } from "~/lib/wedding";
 
 import { DOC_KINDS, DOC_STATUSES, parseParty } from "./doc-meta";
@@ -47,6 +47,7 @@ export function AddDocumentButton() {
       url: form.url.trim(),
       notes: "",
       updatedAt: new Date().toISOString().slice(0, 10),
+      ...blankApproval(),
     });
     setForm(blank);
     setOpen(false);

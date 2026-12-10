@@ -1,16 +1,21 @@
 import { normalizePortalShare } from "~/lib/portal";
 
+import { applyCoupleWrite, requestCoupleApproval, type ApprovalTable, type CoupleAccessResult, type CoupleWrite } from "./couple-access";
 import { seedDataset } from "./seed";
 import type {
+  ApprovalStatus,
   Booking,
   BudgetLine,
   Client,
   Dataset,
+  DocumentRecord,
   FeeModel,
+  LinePayment,
   Plan,
   PortalShare,
   TableName,
   Tables,
+  Task,
   TimelineItem,
   Workspace,
 } from "./types";
@@ -28,10 +33,14 @@ import type {
  */
 
 /**
- * v9 — a wedding can have a read-only couple view (`portalShares`).
- * The newest readable key from v4 through v9 wins, and that blob is copied forward.
+ * v10 — the couple can act on their own wedding.
+ * A task assigned to them gains `coupleNote`. A budget line, vendor booking, or
+ * document gains an approval status (blank means the planner has not asked).
+ * `linePayments` holds demo records the couple marked paid. It is not a card charge.
+ * The newest readable key from v4 through v10 wins, and that blob is copied forward.
  * Older keys are left in place.
  *
+ * v9 added a couple view (`portalShares`).
  * v8 added sub-events. A budget line, vendor booking, or timeline cue can point at one.
  * Those links stay blank, and the list stays empty, until someone sets them.
  * v7 added service-charge and tax percents. Blank stays blank — it is not zero.
@@ -42,8 +51,11 @@ import type {
  *
  * Anything older than v4, or unreadable, is re-seeded.
  * Running the migration twice changes nothing the second time.
+ *
+ * Draft PR #7 also uses version 10 for day-of mode. Whichever of these lands second
+ * needs a one-line renumber so the two migrations do not share a key.
  */
-const VERSION = 9;
+const VERSION = 10;
 const OLDEST_VERSION = 4;
 const PLAN_KEY = "ceremony-demo:plan";
 const dataKey = (plan: Plan, version = VERSION) => `ceremony-demo:v${version}:${plan}`;
@@ -128,7 +140,97 @@ export function migrateDemoDataset(raw: Dataset): { data: Dataset; changed: bool
   }
 
   if (migratePortalShares(tables, plan)) changed = true;
+  if (migrateCoupleWrites(tables)) changed = true;
   return { data: raw, changed };
+}
+
+const APPROVAL_OK: readonly ApprovalStatus[] = ["none", "pending", "approved", "changes"];
+
+/**
+ * Fill the couple write path on an older save.
+ * Tasks gain an empty note. Items that can be approved start at "none"
+ * unless a decision is already stored. Demo line payments start as an empty list.
+ * A payment missing its wedding, line, or amount is dropped.
+ */
+function migrateCoupleWrites(tables: Dataset["tables"]): boolean {
+  let changed = false;
+
+  if (Array.isArray(tables.tasks)) {
+    for (const row of tables.tasks) {
+      const task = row as Task;
+      if (typeof task.coupleNote !== "string") {
+        task.coupleNote = "";
+        changed = true;
+      }
+    }
+  }
+
+  changed = fillApproval(tables.budgetLines) || changed;
+  changed = fillApproval(tables.bookings) || changed;
+  changed = fillApproval(tables.documents) || changed;
+
+  if (!Array.isArray(tables.linePayments)) {
+    tables.linePayments = [];
+    return true;
+  }
+  const linePayments: LinePayment[] = [];
+  let paymentsChanged = false;
+  for (const row of tables.linePayments) {
+    const next = normalizeLinePayment(row);
+    if (!next) {
+      paymentsChanged = true;
+      continue;
+    }
+    if (!sameLinePayment(row, next)) paymentsChanged = true;
+    linePayments.push(next);
+  }
+  if (paymentsChanged || linePayments.length !== tables.linePayments.length) {
+    tables.linePayments = linePayments;
+    changed = true;
+  }
+  return changed;
+}
+
+function fillApproval(rows: BudgetLine[] | Booking[] | DocumentRecord[] | undefined): boolean {
+  if (!Array.isArray(rows)) return false;
+  let changed = false;
+  for (const row of rows) {
+    if (!APPROVAL_OK.includes(row.approval)) {
+      row.approval = "none";
+      changed = true;
+    }
+    if (typeof row.approvalComment !== "string") {
+      row.approvalComment = "";
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function normalizeLinePayment(row: LinePayment): LinePayment | null {
+  if (!row || typeof row !== "object") return null;
+  if (typeof row.id !== "string" || typeof row.weddingId !== "string" || typeof row.budgetLineId !== "string") return null;
+  if (typeof row.amount !== "number" || !Number.isFinite(row.amount)) return null;
+  if (typeof row.paidOn !== "string") return null;
+  return {
+    id: row.id,
+    weddingId: row.weddingId,
+    budgetLineId: row.budgetLineId,
+    amount: row.amount,
+    paidOn: row.paidOn,
+    memo: typeof row.memo === "string" ? row.memo : "",
+  };
+}
+
+function sameLinePayment(row: LinePayment, next: LinePayment) {
+  return (
+    row.id === next.id &&
+    row.weddingId === next.weddingId &&
+    row.budgetLineId === next.budgetLineId &&
+    row.amount === next.amount &&
+    row.paidOn === next.paidOn &&
+    row.memo === next.memo
+  );
 }
 
 function migratePortalShares(tables: Dataset["tables"], plan: Plan): boolean {
@@ -328,6 +430,32 @@ export async function updateWorkspace(patch: Partial<Workspace>): Promise<Worksp
   d.workspace = { ...d.workspace, ...patch };
   persist();
   return d.workspace;
+}
+
+/**
+ * Apply one couple write to the open demo. The wedding id comes from the link
+ * the planner shared, not from the write itself.
+ */
+export function commitCoupleWrite(weddingId: string, write: CoupleWrite): CoupleAccessResult {
+  const data = dataset();
+  const ready = write.kind === "linePayment" && !write.id ? { ...write, id: newId("lnp") } : write;
+  const result = applyCoupleWrite(data.tables, weddingId, ready);
+  if (!result.ok) return result;
+  data.tables = result.tables;
+  persist();
+  return result;
+}
+
+/** Planner only. Asks the couple to approve one budget line, vendor booking, or document. */
+export function commitApprovalRequest(table: ApprovalTable, id: string): CoupleAccessResult {
+  const data = dataset();
+  const result = requestCoupleApproval(data.tables, table, id);
+  if (!result.ok) return result;
+  if (result.tables !== data.tables) {
+    data.tables = result.tables;
+    persist();
+  }
+  return result;
 }
 
 /** Throw away this plan's edits and re-seed (dates are re-anchored to today). */
