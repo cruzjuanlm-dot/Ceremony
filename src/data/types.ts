@@ -148,6 +148,21 @@ export interface Vendor {
 
 export type BookingStage = "researching" | "contacted" | "quoted" | "booked" | "declined";
 
+/**
+ * Couple approval on one wedding item.
+ * none → the planner has not asked.
+ * pending → the couple can approve or request changes.
+ * approved → the couple said yes.
+ * changes → the couple asked for a change and left a comment.
+ */
+export const APPROVAL_STATUSES = ["none", "pending", "approved", "changes"] as const;
+export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+
+/** A new row the planner has not sent to the couple. */
+export function blankApproval(): { approval: "none"; approvalComment: "" } {
+  return { approval: "none", approvalComment: "" };
+}
+
 /** A vendor's involvement in one wedding — the per-wedding vendor pipeline. */
 export interface Booking {
   id: string;
@@ -161,6 +176,10 @@ export interface Booking {
   /** Which part of the weekend this vendor is booked for. Null means the whole wedding. */
   subEventId: string | null;
   notes: string;
+  /** Couple approval. "none" means the planner has not asked. */
+  approval: ApprovalStatus;
+  /** The couple's note on this decision. Empty until they write one. */
+  approvalComment: string;
 }
 
 export type BudgetCategory =
@@ -203,6 +222,10 @@ export interface BudgetLine {
    * Null means tax is not set. Blank is not zero.
    */
   taxPct: number | null;
+  /** Couple approval. "none" means the planner has not asked. */
+  approval: ApprovalStatus;
+  /** The couple's note on this decision. Empty until they write one. */
+  approvalComment: string;
 }
 
 /** Who physically hands over a tip envelope. */
@@ -243,6 +266,20 @@ export interface Payment {
   method: string | null;
 }
 
+/**
+ * A demo record that the couple marked money paid toward one budget line.
+ * It is not a card charge and it does not move the installment schedule.
+ */
+export interface LinePayment {
+  id: string;
+  weddingId: string;
+  budgetLineId: string;
+  amount: number;
+  /** YYYY-MM-DD. */
+  paidOn: string;
+  memo: string;
+}
+
 export type TaskOwner = "planner" | "couple" | "vendor";
 
 export interface Task {
@@ -254,6 +291,8 @@ export interface Task {
   owner: TaskOwner;
   /** Checklist phase — e.g. "12+ months", "6 months", "Week of". */
   phase: string;
+  /** A short note the couple can leave on a task assigned to them. */
+  coupleNote: string;
 }
 
 export type TimelineSegment =
@@ -367,7 +406,7 @@ export const PORTAL_MODULES = ["timeline", "tasks", "files", "budget", "payments
 export type PortalModule = (typeof PORTAL_MODULES)[number];
 
 /**
- * One wedding's read-only couple view. The token is a demo id stored in this browser.
+ * One wedding's couple view. The token is a demo id stored in this browser.
  * It is not a login, and the link does not work on another device.
  */
 export interface PortalShare {
@@ -392,6 +431,10 @@ export interface DocumentRecord {
   /** External link (Drive, Dropbox, DocuSign…) — the prototype stores links, not files. */
   url: string;
   notes: string;
+  /** Couple approval. "none" means the planner has not asked. */
+  approval: ApprovalStatus;
+  /** The couple's note on this decision. Empty until they write one. */
+  approvalComment: string;
 }
 
 /** Everything the store holds, keyed by table name. */
@@ -404,6 +447,7 @@ export interface Tables {
   budgetLines: BudgetLine;
   gratuities: Gratuity;
   payments: Payment;
+  linePayments: LinePayment;
   tasks: Task;
   timeline: TimelineItem;
   guests: Guest;

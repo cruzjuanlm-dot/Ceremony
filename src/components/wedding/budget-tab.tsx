@@ -20,11 +20,14 @@ import { AddPaymentButton } from "~/components/financials/add-payment-dialog";
 import { EmptyState, StatTile, toneText } from "~/components/kit";
 import { PhoneScrollHint } from "~/components/phone-scroll-hint";
 import { PaymentChip } from "~/components/status";
+import { ApprovalMark } from "~/components/approval-mark";
 import { useInsert, useRemove, useRows, useUpdate, useWeddingRows, useWorkspace } from "~/data/hooks";
-import type { BudgetCategory, BudgetLine, Payment, Wedding } from "~/data/types";
+import { blankApproval, type BudgetCategory, type BudgetLine, type LinePayment, type Payment, type Wedding } from "~/data/types";
 import {
   budgetByCategory,
+  budgetPaidTotals,
   budgetSummary,
+  linePaid,
   paymentState,
   paymentTotals,
   lineVariance,
@@ -54,6 +57,18 @@ const DIY_PAID_BY = [
 ] as const;
 
 /** Difference = estimate − actual: positive = under (green), negative = over (red). */
+function LinePaidNote({ line, payments }: { line: BudgetLine; payments: LinePayment[] }) {
+  const paid = linePaid(line, payments);
+  if (paid.paid === 0 && paid.projected == null) return null;
+  if (paid.paid === 0) return null;
+  return (
+    <p className="pl-1 text-xs text-muted-foreground">
+      Couple recorded {money(paid.paid)}
+      {paid.remaining == null ? "" : ` · ${money(Math.abs(paid.remaining))} ${paid.remaining < 0 ? "over the line" : "left"}`}
+    </p>
+  );
+}
+
 function Variance({ value }: { value: number | null }) {
   if (value == null || value === 0) return <span className="text-muted-foreground">{value === 0 ? money(0) : "—"}</span>;
   return (
@@ -70,6 +85,7 @@ export function BudgetTab({ wedding: w }: { wedding: Wedding }) {
   const lines = useWeddingRows("budgetLines", w.id);
   const subEvents = useWeddingRows("subEvents", w.id);
   const payments = useWeddingRows("payments", w.id);
+  const linePayments = useWeddingRows("linePayments", w.id);
   const bookings = useWeddingRows("bookings", w.id);
   const vendors = useRows("vendors");
   const updateLine = useUpdate("budgetLines");
@@ -83,6 +99,7 @@ export function BudgetTab({ wedding: w }: { wedding: Wedding }) {
   const [eventFilter, setEventFilter] = useState("all");
 
   const summary = budgetSummary(lines, w.budgetTarget);
+  const recorded = budgetPaidTotals(lines, linePayments);
   // Unpaid first (soonest due on top), then the paid history.
   const byDue = (a: Payment, b: Payment) =>
     Number(a.paidDate != null) - Number(b.paidDate != null) || a.dueDate.localeCompare(b.dueDate);
@@ -117,6 +134,7 @@ export function BudgetTab({ wedding: w }: { wedding: Wedding }) {
       paidBy: "couple",
       serviceChargePct: null,
       taxPct: null,
+      ...blankApproval(),
     });
   const markPaid = (p: Payment) => updatePayment.mutate({ id: p.id, patch: { paidDate: today } });
   const vendorFor = (p: Payment) => {
@@ -153,12 +171,49 @@ export function BudgetTab({ wedding: w }: { wedding: Wedding }) {
           value={money(Math.abs(summary.remaining))}
           tone={summary.overBudget ? "bad" : "good"}
         />
+        <StatTile
+          label="Couple recorded"
+          value={lines.length === 0 ? "—" : money(recorded.paid)}
+          tone={recorded.paid > 0 ? "good" : "muted"}
+          sub="Demo records on budget lines"
+        />
+        <StatTile
+          label={recorded.remaining != null && recorded.remaining < 0 ? "Over recorded" : "Left to pay"}
+          value={recorded.remaining == null ? "—" : money(Math.abs(recorded.remaining))}
+          tone={recorded.remaining == null ? "muted" : recorded.remaining < 0 ? "bad" : "good"}
+          sub="Projected minus what the couple recorded"
+        />
       </div>
 
       <p className="-mt-4 text-xs text-muted-foreground">
         Venue and catering lines can add a service charge and sales tax beside the contract. That charge is not a tip.
+        Couple recorded and Left to pay count demo records on budget lines, not the installment schedule.
         {eventFilter !== "all" && " The tiles above are the whole wedding."}
       </p>
+
+      {linePayments.length > 0 && (
+        <section>
+          <h2 className="text-sm font-semibold">Recorded by the couple</h2>
+          <p className="mt-1 text-xs text-muted-foreground">Demo records only. Nothing was charged.</p>
+          <ul className="mt-3 divide-y">
+            {linePayments.map((payment) => {
+              const line = lines.find((row) => row.id === payment.budgetLineId);
+              return (
+                <li key={payment.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm">
+                  <div className="min-w-0">
+                    <div className="break-words">{line?.description || "Budget line"}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {dateShort(payment.paidOn)}
+                      {payment.memo ? ` · ${payment.memo}` : ""}
+                    </div>
+                  </div>
+                  <span className="shrink-0 tabular-nums">{money(payment.amount)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       <SubEventFilter events={subEvents} value={eventFilter} onChange={setEventFilter} />
 
@@ -235,6 +290,8 @@ export function BudgetTab({ wedding: w }: { wedding: Wedding }) {
                           onCommit={(v) => save(l.id, { description: v })}
                           className="-ml-2 min-w-48"
                         />
+                        <LinePaidNote line={l} payments={linePayments} />
+                        <ApprovalMark table="budgetLines" id={l.id} approval={l.approval} comment={l.approvalComment} item={l.description || "this line"} />
                       </TableCell>
                       {showEvent && (
                         <TableCell className="py-1">

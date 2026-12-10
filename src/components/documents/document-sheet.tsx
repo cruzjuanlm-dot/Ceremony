@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@libretto-ui/sheet";
 import { Textarea } from "@libretto-ui/textarea";
 
+import { ApprovalMark } from "~/components/approval-mark";
 import { DocStatusChip } from "~/components/status";
 import { useRows, useUpdate, useWorkspace } from "~/data/hooks";
 import type { DocumentRecord, DocumentStatus } from "~/data/types";
@@ -113,6 +114,9 @@ function DocumentDetail({ doc }: { doc: DocumentRecord }) {
             )}
           </div>
         </div>
+        {doc.weddingId && (
+          <ApprovalMark table="documents" id={doc.id} approval={doc.approval} comment={doc.approvalComment} item={doc.title} />
+        )}
         <div className="grid gap-1.5">
           <Label htmlFor="ds-notes">Notes</Label>
           <Textarea

@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import type { ApprovalTable, CoupleWrite } from "./couple-access";
+import { coupleWriteMessage } from "./couple-access";
 import * as store from "./store";
 import type { Plan, TableName, Tables, Workspace } from "./types";
 
@@ -79,6 +81,40 @@ export function useRemove<K extends TableName>(table: K) {
   const invalidate = useInvalidate(table);
   return useMutation({
     mutationFn: (id: string) => store.remove(table, id),
+    onSuccess: invalidate,
+    onError,
+  });
+}
+
+function useRefreshPlan() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: [store.getPlan()] });
+}
+
+/** The couple view's only save. The wedding id is the one in the shared link. */
+export function useCoupleWrite(weddingId: string | null) {
+  const refresh = useRefreshPlan();
+  return useMutation({
+    mutationFn: (write: CoupleWrite) => {
+      if (!weddingId) return Promise.reject(new Error("This plan is not on this device."));
+      const result = store.commitCoupleWrite(weddingId, write);
+      if (!result.ok) return Promise.reject(new Error(coupleWriteMessage(result.reason)));
+      return Promise.resolve(result);
+    },
+    onSuccess: refresh,
+    onError,
+  });
+}
+
+/** Planner asks the couple to approve one budget line, vendor booking, or document. */
+export function useRequestApproval(table: ApprovalTable) {
+  const invalidate = useInvalidate(table);
+  return useMutation({
+    mutationFn: (id: string) => {
+      const result = store.commitApprovalRequest(table, id);
+      if (!result.ok) return Promise.reject(new Error(coupleWriteMessage(result.reason)));
+      return Promise.resolve(result);
+    },
     onSuccess: invalidate,
     onError,
   });

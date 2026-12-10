@@ -11,7 +11,7 @@ import { AddDocumentButton } from "~/components/documents/add-document-dialog";
 import { DOC_KINDS, isDone, needsAction, partyName, safeUrl } from "~/components/documents/doc-meta";
 import { DocumentSheet } from "~/components/documents/document-sheet";
 import { CoupleName, EmptyState, toneText } from "~/components/kit";
-import { DocStatusChip } from "~/components/status";
+import { ApprovalChip, DocStatusChip } from "~/components/status";
 import { useRows, useWorkspace } from "~/data/hooks";
 import type { DocumentKind, DocumentRecord } from "~/data/types";
 import { dateShort, money } from "~/lib/format";
@@ -87,7 +87,11 @@ function DocumentsPage() {
         {pro && !grouped && <TableCell className="max-w-48 truncate">{weddingTitle(d.weddingId) || "—"}</TableCell>}
         <TableCell className="max-w-48 truncate">{partyName(d, vendors, clients) ?? "—"}</TableCell>
         <TableCell>
-          <DocStatusChip status={d.status} />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <DocStatusChip status={d.status} />
+            <ApprovalChip status={d.approval} />
+          </div>
+          {d.approvalComment && <p className="mt-1 max-w-48 break-words text-xs text-muted-foreground">{d.approvalComment}</p>}
         </TableCell>
         <TableCell numeric>{money(d.amount)}</TableCell>
         <TableCell className="text-muted-foreground">{dateShort(d.updatedAt)}</TableCell>

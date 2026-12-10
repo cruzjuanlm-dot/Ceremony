@@ -214,7 +214,6 @@ const HIDDEN = [
   "OTHER_WEDDING_LINE",
   "INSURANCE_DOC",
   "PLANNER_TASK",
-  "SECRET_LINE_DESC",
   "Pipeline Florist",
   "rosa@venue.example",
   "@hacienda",
@@ -238,6 +237,10 @@ test("the couple view drops internal notes, other weddings, and hidden files", (
   expect(JSON.stringify(view.guests)).not.toContain("list");
   expect(view.budget?.projected).toBe(10000);
   expect(view.budget?.remaining).toBe(85000);
+  expect(view.budget?.paid).toBe(0);
+  expect(view.budget?.leftToPay).toBe(10000);
+  expect(view.budget?.lines.map((line) => line.description)).toEqual(["SECRET_LINE_DESC"]);
+  expect(view.approvals).toEqual([]);
   expect(view.payments?.outgoing.totals.outstanding).toBe(2000);
   expect(view.payments?.outgoing.totals.paid).toBe(0);
   expect(view.payments?.incoming.totals.paid).toBe(5000);

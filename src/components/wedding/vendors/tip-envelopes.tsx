@@ -3,7 +3,7 @@ import { Checkbox } from "@libretto-ui/checkbox";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow, TableShell } from "@libretto-ui/table";
 
 import { useInsert, useRemove, useRows, useUpdate, useWeddingRows, useWorkspace } from "~/data/hooks";
-import type { Gratuity, TipHandover, Wedding } from "~/data/types";
+import { blankApproval, type Gratuity, type TipHandover, type Wedding } from "~/data/types";
 import { suggestedTip, sumKnown } from "~/lib/finance";
 import { money } from "~/lib/format";
 import { TIP_HANDOVER_LABEL, VENDOR_CATEGORY_LABEL } from "~/lib/wedding";
@@ -99,6 +99,7 @@ export function TipEnvelopes({ wedding: w }: { wedding: Wedding }) {
         paidBy: "couple",
         serviceChargePct: null,
         taxPct: null,
+        ...blankApproval(),
       });
       lineId = created.id;
     } else {
