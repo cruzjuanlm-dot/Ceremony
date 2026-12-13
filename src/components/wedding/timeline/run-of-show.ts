@@ -80,5 +80,7 @@ export function templateItems(weddingId: string, ceremonyTime: string | null): O
     location: t.location,
     owner: t.owner,
     notes: "",
+    dayStatus: "upcoming",
+    delayMin: 0,
   }));
 }

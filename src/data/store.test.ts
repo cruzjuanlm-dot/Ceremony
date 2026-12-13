@@ -180,10 +180,32 @@ test("tips, fee terms, tax, sub-events, and a couple-view share survive together
   expect(again.data).toBe(migrated.data);
 });
 
+test("a timeline cue gains an upcoming mark, and a bad delay becomes zero", () => {
+  const legacy = {
+    tables: {
+      clients: [{ feeModel: "flat", feeFlat: 1, feePercent: null, feeHours: null, feeRate: null }],
+      timeline: [
+        { title: "Ceremony", subEventId: "sub_1", dayStatus: "nope", delayMin: -5 },
+        { title: "Dinner", subEventId: null, dayStatus: "done", delayMin: 20 },
+      ],
+    },
+  } as unknown as Dataset;
+
+  const next = migrateDemoDataset(legacy);
+  expect(next.changed).toBe(true);
+  expect(next.data.tables.timeline[0]).toMatchObject({ dayStatus: "upcoming", delayMin: 0, subEventId: "sub_1" });
+  expect(next.data.tables.timeline[1]).toMatchObject({ dayStatus: "done", delayMin: 20 });
+
+  const again = migrateDemoDataset(next.data);
+  expect(again.changed).toBe(false);
+  expect(again.data.tables.timeline[0]?.dayStatus).toBe("upcoming");
+  expect(again.data.tables.timeline[1]?.delayMin).toBe(20);
+});
+
 test("storage prefers the newest readable save and migrates every older version", () => {
   const now = new Date(2026, 10, 26);
   const seeded = seedDataset("pro", now);
-  const current = resolveStoredDataset({ 9: JSON.stringify(seeded), 4: "{}" }, "pro", now);
+  const current = resolveStoredDataset({ 10: JSON.stringify(seeded), 4: "{}" }, "pro", now);
   expect(current.persist).toBe(false);
   expect(current.data.tables.weddings).toHaveLength(seeded.tables.weddings.length);
 
@@ -211,6 +233,8 @@ test("storage prefers the newest readable save and migrates every older version"
   expect(fromV4.data.tables.gratuities).toEqual([]);
   expect(fromV4.data.tables.bookings[0]?.subEventId).toBeNull();
   expect(fromV4.data.tables.timeline[0]?.subEventId).toBeNull();
+  expect(fromV4.data.tables.timeline[0]?.dayStatus).toBe("upcoming");
+  expect(fromV4.data.tables.timeline[0]?.delayMin).toBe(0);
   expect(fromV4.data.tables.portalShares).toEqual([]);
 
   const v6 = {
@@ -255,6 +279,8 @@ test("storage prefers the newest readable save and migrates every older version"
   expect(fromV8.data.tables.budgetLines[0]?.subEventId).toBe("sub_welcome");
   expect(fromV8.data.tables.bookings[0]?.subEventId).toBe("sub_welcome");
   expect(fromV8.data.tables.timeline[0]?.subEventId).toBe("sub_welcome");
+  expect(fromV8.data.tables.timeline[0]?.dayStatus).toBe("upcoming");
+  expect(fromV8.data.tables.timeline[0]?.delayMin).toBe(0);
   expect(fromV8.data.tables.gratuities[0]?.handedBy).toBe("couple");
   expect(fromV8.data.tables.clients[0]?.feeModel).toBe("percent");
   expect(fromV8.data.tables.clients[0]?.feePercent).toBe(10);

@@ -22,3 +22,13 @@
   --sidebar-accent: oklch(0.95 0.02 70);
   --background: oklch(0.995 0.002 75);
 }
+
+/*
+ * Day-of is read in sunlight. Near-black type on a warm white, thick rules,
+ * and no pale gray. The class stays light even if a device theme is dark.
+ */
+.day-of {
+  color-scheme: light;
+  background: oklch(0.985 0.012 95);
+  color: oklch(0.18 0.02 55);
+}
