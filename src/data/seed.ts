@@ -26,6 +26,7 @@ import type {
   VendorCategory,
   Wedding,
 } from "./types";
+import { blankApproval } from "./types";
 import { plannerFee, splitAmount, splitContract, suggestedTip } from "~/lib/finance";
 import { jurisdictionOf, subEventKindForBudgetLine, subEventKindForSegment, subEventKindForVendor } from "~/lib/wedding";
 
@@ -378,6 +379,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
     budgetLines: [],
     gratuities: [],
     payments: [],
+    linePayments: [],
     tasks: [],
     timeline: [],
     guests: [],
@@ -484,6 +486,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
         arrivalTime: null,
         subEventId: linked(subEventKindForVendor(cat)),
         notes: "",
+        ...blankApproval(),
       };
       t.bookings.push(b);
       bookingByCat.set(cat, b);
@@ -538,6 +541,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
           paidBy: desc === "Catering & bar" && spec.wedding.ceremonyType === "catholic" ? "family" : "couple",
           serviceChargePct: charge?.serviceChargePct ?? null,
           taxPct: charge?.taxPct ?? null,
+          ...blankApproval(),
         });
       }
     }
@@ -600,6 +604,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
         paidBy: "couple",
         serviceChargePct: null,
         taxPct: null,
+        ...blankApproval(),
       });
       const envelope: Gratuity = {
         id: id("tip"),
@@ -652,6 +657,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
         done: daysOut < 0 || (isPast(due) && (due.getTime() < today.getTime() - 30 * 86400000 || rand() > 0.35)),
         owner: plan === "diy" && c.owner === "planner" ? "couple" : c.owner,
         phase: c.phase,
+        coupleNote: "",
       });
     }
 
@@ -745,6 +751,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
           updatedAt: iso(new Date(Math.min(day(Math.max((BOOK_LEAD[cat] ?? 200) - 30, 20)).getTime(), today.getTime()))),
           url: "https://drive.example.com/contract",
           notes: "",
+          ...blankApproval(),
         });
       }
     }
@@ -762,6 +769,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
         updatedAt: iso(created),
         url: "https://drive.example.com/planning-agreement",
         notes: `${spec.client.serviceLevel === "full" ? "Full planning" : spec.client.serviceLevel === "partial" ? "Partial planning" : "Day-of coordination"} package.`,
+        ...blankApproval(),
       });
     }
     if (daysOut > 0 && daysOut < 70) {
@@ -777,6 +785,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
         updatedAt: iso(addDays(today, -3)),
         url: "",
         notes: "IDs, birth certificates, medical certificate (PR), officiant details.",
+        ...blankApproval(),
       });
     }
     if (venue && daysOut > 0 && daysOut < 120) {
@@ -792,6 +801,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
         updatedAt: iso(addDays(today, -10)),
         url: "",
         notes: `Venue requires the certificate naming ${venue.name} as additional insured.`,
+        ...blankApproval(),
       });
       t.documents.push({
         id: id("doc"),
@@ -805,6 +815,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
         updatedAt: iso(addDays(today, -6)),
         url: "",
         notes: "",
+        ...blankApproval(),
       });
     }
 

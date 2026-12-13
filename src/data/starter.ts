@@ -11,6 +11,7 @@ import type {
   TimelineItem,
   Wedding,
 } from "./types";
+import { blankApproval } from "./types";
 import { addDaysIso, plannerFee, plannerInstallments, todayIso } from "~/lib/finance";
 import { jurisdictionOf, subEventIdForKind, subEventKindForBudgetLine, subEventKindForSegment } from "~/lib/wedding";
 
@@ -62,6 +63,7 @@ export function starterBudgetLines(target: number | null, plan: Plan): Omit<Budg
     // Percents stay blank until a contract names them. Blank is not zero.
     serviceChargePct: null,
     taxPct: null,
+    ...blankApproval(),
   }));
   if (target == null) return rows;
   const amounts = STARTER_BUDGET.map((row) => Math.round((target * row.shareBps) / 10000));
@@ -176,6 +178,7 @@ export function starterTasks(input: {
     done: false,
     owner: input.plan === "diy" && t.owner === "planner" ? "couple" : t.owner,
     phase: t.phase,
+    coupleNote: "",
   }));
 }
 

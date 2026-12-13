@@ -108,6 +108,7 @@ function PhaseGroup({
       done: false,
       owner: showOwner ? "planner" : "couple",
       phase,
+      coupleNote: "",
     });
     setTitle("");
   };
@@ -125,7 +126,10 @@ function PhaseGroup({
                 aria-label={t.done ? `Mark "${t.title}" not done` : `Mark "${t.title}" done`}
                 onCheckedChange={(v) => update.mutate({ id: t.id, patch: { done: v === true } })}
               />
-              <span className={cn("min-w-0 flex-1 whitespace-normal text-sm", t.done && "text-muted-foreground line-through")}>{t.title}</span>
+              <span className="min-w-0 flex-1">
+                <span className={cn("block whitespace-normal text-sm", t.done && "text-muted-foreground line-through")}>{t.title}</span>
+                {t.coupleNote && <span className="mt-0.5 block text-xs text-muted-foreground">Couple: {t.coupleNote}</span>}
+              </span>
               {showOwner && (
                 <Chip tone={OWNER_TONE[t.owner]} className="hidden sm:inline-flex">
                   {OWNER_LABEL[t.owner]}

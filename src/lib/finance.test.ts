@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 
-import type { BudgetLine, FeeTerms } from "../data/types";
+import type { BudgetLine, FeeTerms, LinePayment } from "../data/types";
 import { seedDataset } from "../data/seed";
 import {
+  budgetPaidTotals,
   budgetSummary,
+  linePaid,
   plannerFee,
   plannerInstallments,
   planningEstimateUpdate,
@@ -108,6 +110,8 @@ function line(partial: Partial<BudgetLine> & Pick<BudgetLine, "estimate" | "actu
     paidBy: "couple",
     serviceChargePct: null,
     taxPct: null,
+    approval: "none",
+    approvalComment: "",
     ...partial,
   };
 }
@@ -232,4 +236,32 @@ test("seeded Pro installments add up to the computed fee", () => {
     expect(fee).not.toBeNull();
     expect(incoming.reduce((sum, p) => sum + p.amount, 0)).toBe(fee);
   }
+});
+
+function recorded(id: string, budgetLineId: string, amount: number, weddingId = "w"): LinePayment {
+  return { id, weddingId, budgetLineId, amount, paidOn: "2026-11-01", memo: "" };
+}
+
+test("demo payments reduce what is left on the plan, and a blank line stays blank", () => {
+  const venue = line({ id: "venue", estimate: 10000, actual: null, serviceChargePct: 20, taxPct: null });
+  const blankLine = line({ id: "blank", estimate: null, actual: null });
+  expect(linePaid(venue, [])).toEqual({ projected: 12000, paid: 0, remaining: 12000 });
+  expect(budgetPaidTotals([venue], [])).toEqual({ paid: 0, remaining: 12000 });
+
+  const deposit = recorded("p1", "venue", 2000);
+  expect(linePaid(venue, [deposit])).toEqual({ projected: 12000, paid: 2000, remaining: 10000 });
+  expect(budgetPaidTotals([venue], [deposit])).toEqual({ paid: 2000, remaining: 10000 });
+
+  const extra = recorded("p2", "venue", 11000);
+  expect(budgetPaidTotals([venue], [deposit, extra])).toEqual({ paid: 13000, remaining: -1000 });
+
+  expect(linePaid(blankLine, [])).toEqual({ projected: null, paid: 0, remaining: null });
+  expect(budgetPaidTotals([blankLine], [])).toEqual({ paid: 0, remaining: null });
+  const onBlank = recorded("p3", "blank", 40);
+  expect(linePaid(blankLine, [onBlank])).toEqual({ projected: null, paid: 40, remaining: null });
+  expect(budgetPaidTotals([blankLine], [onBlank])).toEqual({ paid: 40, remaining: null });
+
+  expect(budgetPaidTotals([venue, blankLine], [deposit, onBlank])).toEqual({ paid: 2040, remaining: 9960 });
+  expect(budgetPaidTotals([venue], [recorded("other", "not-here", 9999, "wed_9")])).toEqual({ paid: 0, remaining: 12000 });
+  expect(budgetPaidTotals([], [deposit])).toEqual({ paid: 0, remaining: null });
 });

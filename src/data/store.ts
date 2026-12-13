@@ -1,17 +1,22 @@
 import { normalizePortalShare } from "~/lib/portal";
 
+import { applyCoupleWrite, requestCoupleApproval, type ApprovalTable, type CoupleAccessResult, type CoupleWrite } from "./couple-access";
 import { seedDataset } from "./seed";
 import {
   DAY_OF_MARKS,
+  type ApprovalStatus,
   type Booking,
   type BudgetLine,
   type Client,
   type Dataset,
+  type DocumentRecord,
   type FeeModel,
+  type LinePayment,
   type Plan,
   type PortalShare,
   type TableName,
   type Tables,
+  type Task,
   type TimelineItem,
   type Workspace,
 } from "./types";
@@ -29,9 +34,15 @@ import {
  */
 
 /**
+ * v11 — the couple can act on their own wedding.
+ * A task assigned to them gains `coupleNote`. A budget line, vendor booking, or
+ * document gains an approval status (blank means the planner has not asked).
+ * `linePayments` holds demo records the couple marked paid. It is not a card charge.
+ *
  * v10 — a timeline cue can be marked started, done, or late (`dayStatus`, `delayMin`).
  * A missing mark is upcoming. A missing or unusable delay is zero, which is on time.
- * The newest readable key from v4 through v10 wins, and that blob is copied forward.
+ *
+ * The newest readable key from v4 through v11 wins, and that blob is copied forward.
  * Older keys are left in place.
  *
  * v9 added a read-only couple view (`portalShares`).
@@ -46,7 +57,7 @@ import {
  * Anything older than v4, or unreadable, is re-seeded.
  * Running the migration twice changes nothing the second time.
  */
-const VERSION = 10;
+const VERSION = 11;
 const OLDEST_VERSION = 4;
 const PLAN_KEY = "ceremony-demo:plan";
 const dataKey = (plan: Plan, version = VERSION) => `ceremony-demo:v${version}:${plan}`;
@@ -58,6 +69,7 @@ const FEE_MODELS: readonly FeeModel[] = ["flat", "percent", "hybrid", "hourly"];
  * A legacy `planningFee` becomes a flat fee. Service charge, tax, and sub-event
  * links stay blank. Missing tip envelopes and couple-view rows become empty lists.
  * A timeline cue with no day-of mark is upcoming, and a missing delay is zero.
+ * Tasks gain an empty couple note; approvable items and demo line payments are filled in.
  * Unknown couple-view sections are dropped, and a share for a missing wedding is removed.
  */
 export function migrateDemoDataset(raw: Dataset): { data: Dataset; changed: boolean } {
@@ -128,6 +140,7 @@ export function migrateDemoDataset(raw: Dataset): { data: Dataset; changed: bool
   }
 
   if (migratePortalShares(tables, plan)) changed = true;
+  if (migrateCoupleWrites(tables)) changed = true;
   return { data: raw, changed };
 }
 
@@ -151,6 +164,95 @@ function migrateTimelineCue(row: TimelineItem): boolean {
     changed = true;
   }
   return changed;
+}
+
+const APPROVAL_OK: readonly ApprovalStatus[] = ["none", "pending", "approved", "changes"];
+
+/**
+ * Fill the couple write path on an older save.
+ * Tasks gain an empty note. Items that can be approved start at "none"
+ * unless a decision is already stored. Demo line payments start as an empty list.
+ * A payment missing its wedding, line, or amount is dropped.
+ */
+function migrateCoupleWrites(tables: Dataset["tables"]): boolean {
+  let changed = false;
+
+  if (Array.isArray(tables.tasks)) {
+    for (const row of tables.tasks) {
+      const task = row as Task;
+      if (typeof task.coupleNote !== "string") {
+        task.coupleNote = "";
+        changed = true;
+      }
+    }
+  }
+
+  changed = fillApproval(tables.budgetLines) || changed;
+  changed = fillApproval(tables.bookings) || changed;
+  changed = fillApproval(tables.documents) || changed;
+
+  if (!Array.isArray(tables.linePayments)) {
+    tables.linePayments = [];
+    return true;
+  }
+  const linePayments: LinePayment[] = [];
+  let paymentsChanged = false;
+  for (const row of tables.linePayments) {
+    const next = normalizeLinePayment(row);
+    if (!next) {
+      paymentsChanged = true;
+      continue;
+    }
+    if (!sameLinePayment(row, next)) paymentsChanged = true;
+    linePayments.push(next);
+  }
+  if (paymentsChanged || linePayments.length !== tables.linePayments.length) {
+    tables.linePayments = linePayments;
+    changed = true;
+  }
+  return changed;
+}
+
+function fillApproval(rows: BudgetLine[] | Booking[] | DocumentRecord[] | undefined): boolean {
+  if (!Array.isArray(rows)) return false;
+  let changed = false;
+  for (const row of rows) {
+    if (!APPROVAL_OK.includes(row.approval)) {
+      row.approval = "none";
+      changed = true;
+    }
+    if (typeof row.approvalComment !== "string") {
+      row.approvalComment = "";
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function normalizeLinePayment(row: LinePayment): LinePayment | null {
+  if (!row || typeof row !== "object") return null;
+  if (typeof row.id !== "string" || typeof row.weddingId !== "string" || typeof row.budgetLineId !== "string") return null;
+  if (typeof row.amount !== "number" || !Number.isFinite(row.amount)) return null;
+  if (typeof row.paidOn !== "string") return null;
+  return {
+    id: row.id,
+    weddingId: row.weddingId,
+    budgetLineId: row.budgetLineId,
+    amount: row.amount,
+    paidOn: row.paidOn,
+    memo: typeof row.memo === "string" ? row.memo : "",
+  };
+}
+
+function sameLinePayment(row: LinePayment, next: LinePayment) {
+  return (
+    row.id === next.id &&
+    row.weddingId === next.weddingId &&
+    row.budgetLineId === next.budgetLineId &&
+    row.amount === next.amount &&
+    row.paidOn === next.paidOn &&
+    row.memo === next.memo
+  );
 }
 
 function migratePortalShares(tables: Dataset["tables"], plan: Plan): boolean {
@@ -350,6 +452,32 @@ export async function updateWorkspace(patch: Partial<Workspace>): Promise<Worksp
   d.workspace = { ...d.workspace, ...patch };
   persist();
   return d.workspace;
+}
+
+/**
+ * Apply one couple write to the open demo. The wedding id comes from the link
+ * the planner shared, not from the write itself.
+ */
+export function commitCoupleWrite(weddingId: string, write: CoupleWrite): CoupleAccessResult {
+  const data = dataset();
+  const ready = write.kind === "linePayment" && !write.id ? { ...write, id: newId("lnp") } : write;
+  const result = applyCoupleWrite(data.tables, weddingId, ready);
+  if (!result.ok) return result;
+  data.tables = result.tables;
+  persist();
+  return result;
+}
+
+/** Planner only. Asks the couple to approve one budget line, vendor booking, or document. */
+export function commitApprovalRequest(table: ApprovalTable, id: string): CoupleAccessResult {
+  const data = dataset();
+  const result = requestCoupleApproval(data.tables, table, id);
+  if (!result.ok) return result;
+  if (result.tables !== data.tables) {
+    data.tables = result.tables;
+    persist();
+  }
+  return result;
 }
 
 /** Throw away this plan's edits and re-seed (dates are re-anchored to today). */

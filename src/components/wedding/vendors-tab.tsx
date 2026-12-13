@@ -14,10 +14,11 @@ import { Input } from "@libretto-ui/input";
 import { Label } from "@libretto-ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@libretto-ui/select";
 
+import { ApprovalMark } from "~/components/approval-mark";
 import { EmptyState } from "~/components/kit";
 import { StageChip } from "~/components/status";
 import { useInsert, useRows, useUpdate, useWeddingRows } from "~/data/hooks";
-import type { Booking, BookingStage, BudgetLine, Payment, SubEvent, Vendor, Wedding } from "~/data/types";
+import { blankApproval, type Booking, type BookingStage, type BudgetLine, type Payment, type SubEvent, type Vendor, type Wedding } from "~/data/types";
 import { bookingBalance } from "~/lib/finance";
 import { money, time12 } from "~/lib/format";
 import { STAGES, STAGE_LABEL, subEventIdForKind, subEventKindForVendor, VENDOR_CATEGORY_LABEL } from "~/lib/wedding";
@@ -206,6 +207,8 @@ function BookingCard({
         )}
       </dl>
 
+      <ApprovalMark table="bookings" id={b.id} approval={b.approval} comment={b.approvalComment} item={v.name} className="mt-3" />
+
       <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 pt-2">
         <GhostSelect
           ariaLabel={`${v.name} stage`}
@@ -232,6 +235,7 @@ function BookingCard({
                 paidBy: "couple",
                 serviceChargePct: null,
                 taxPct: null,
+                ...blankApproval(),
               })
             }
           >
@@ -281,6 +285,7 @@ function AddVendorButton({
       arrivalTime: null,
       subEventId: fromFilter ?? (vendor ? subEventIdForKind(subEventKindForVendor(vendor.category), subEvents) : null),
       notes: "",
+      ...blankApproval(),
     });
     setOpen(false);
     setVendorId("");

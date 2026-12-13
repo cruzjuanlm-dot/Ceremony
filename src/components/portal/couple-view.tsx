@@ -1,14 +1,30 @@
+import { useState } from "react";
 import { CloudRain, MapPin } from "lucide-react";
 
+import { Button } from "@libretto-ui/button";
+import { Checkbox } from "@libretto-ui/checkbox";
+import { Input } from "@libretto-ui/input";
+import { Textarea } from "@libretto-ui/textarea";
+
 import { Chip, CoupleName, Panel, StatTile } from "~/components/kit";
-import { DocStatusChip, PaymentChip, PhaseChip, RsvpChip } from "~/components/status";
+import { ApprovalChip, DocStatusChip, PaymentChip, PhaseChip, RsvpChip } from "~/components/status";
+import { APPROVAL_COMMENT_MAX, COUPLE_NOTE_MAX, PAYMENT_MEMO_MAX, type ApprovalTable } from "~/data/couple-access";
+import { todayIso } from "~/lib/finance";
 import { dateLong, dateShort, money, time12 } from "~/lib/format";
 import { MEAL_LABEL } from "~/lib/wedding";
-import type { OpenPortal, PortalPaymentSide } from "~/lib/portal";
+import type { OpenPortal, PortalApprovalRow, PortalBudgetLineRow, PortalPaymentSide, PortalTaskRow } from "~/lib/portal";
 import { cn } from "~/shared/libretto";
 
-/** The couple's read-only plan. Renders a projection — it has no save actions. */
-export function CouplePortalView({ view }: { view: OpenPortal }) {
+export interface CouplePortalActions {
+  busy: boolean;
+  onTaskDone: (taskId: string, done: boolean) => void;
+  onTaskNote: (taskId: string, note: string) => void;
+  onApproval: (table: ApprovalTable, id: string, decision: "approved" | "changes", comment: string) => void;
+  onPayment: (budgetLineId: string, amount: number, paidOn: string, memo: string) => void;
+}
+
+/** The couple's plan. It draws a projection and offers only the writes that projection names. */
+export function CouplePortalView({ view, actions }: { view: OpenPortal; actions: CouplePortalActions }) {
   const brand = view.brand === view.title ? "Ceremony" : view.brand;
   return (
     <div className="min-h-svh bg-background text-foreground">
@@ -21,17 +37,18 @@ export function CouplePortalView({ view }: { view: OpenPortal }) {
       <header className="border-b">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6 lg:px-8">
           <div className="font-display text-xl font-semibold tracking-tight">{brand}</div>
-          <Chip tone="muted">Read only</Chip>
+          <Chip tone="muted">Your plan</Chip>
         </div>
       </header>
       <main id="portal-main" className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
         <Hero view={view} />
         <div className="mt-8 flex flex-col gap-6">
-          {view.tasks && <TaskSection tasks={view.tasks} />}
+          {view.approvals.length > 0 && <ApprovalSection rows={view.approvals} actions={actions} />}
+          {view.tasks && <TaskSection tasks={view.tasks} actions={actions} />}
           {view.timeline && <TimelineSection rows={view.timeline} />}
           {(view.budget || view.payments) && (
             <div className={cn("grid gap-6", view.budget && view.payments && "lg:grid-cols-2")}>
-              {view.budget && <BudgetSection budget={view.budget} />}
+              {view.budget && <BudgetSection budget={view.budget} actions={actions} />}
               {view.payments && <PaymentsSection payments={view.payments} />}
             </div>
           )}
@@ -117,28 +134,136 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function TaskSection({ tasks }: { tasks: NonNullable<OpenPortal["tasks"]> }) {
+function TaskSection({ tasks, actions }: { tasks: PortalTaskRow[]; actions: CouplePortalActions }) {
   return (
-    <Panel title="Your tasks">
+    <Panel title="Your tasks" subtitle="Check off a task assigned to you, or leave a short note.">
       {tasks.length === 0 ? (
         <p className="text-sm text-muted-foreground">No tasks for you yet.</p>
       ) : (
         <ul className="divide-y">
           {tasks.map((task) => (
-            <li key={task.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-3">
-              <div className="min-w-0">
-                <div className="break-words text-sm font-medium">{task.title}</div>
-                <div className="text-xs text-muted-foreground">
-                  {task.phase}
-                  {task.dueDate ? ` · ${dateShort(task.dueDate)}` : ""}
-                </div>
-              </div>
-              <Chip tone={task.done ? "good" : task.overdue ? "bad" : "muted"}>{task.done ? "Done" : task.overdue ? "Overdue" : "Open"}</Chip>
-            </li>
+            <TaskRow key={task.id} task={task} actions={actions} />
           ))}
         </ul>
       )}
     </Panel>
+  );
+}
+
+function TaskRow({ task, actions }: { task: PortalTaskRow; actions: CouplePortalActions }) {
+  const [note, setNote] = useState(task.coupleNote);
+  const shown = note === task.coupleNote ? task.coupleNote : note;
+  return (
+    <li className="py-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <div className="flex min-h-11 min-w-0 flex-1 items-start gap-3">
+          <Checkbox
+            className="mt-0.5 h-5 w-5"
+            checked={task.done}
+            disabled={actions.busy}
+            aria-label={task.done ? `Mark "${task.title}" not done` : `Mark "${task.title}" done`}
+            onCheckedChange={(value) => actions.onTaskDone(task.id, value === true)}
+          />
+          <button
+            type="button"
+            className="min-w-0 pt-0.5 text-left"
+            disabled={actions.busy}
+            onClick={() => actions.onTaskDone(task.id, !task.done)}
+          >
+            <span className={cn("block break-words text-sm font-medium", task.done && "text-muted-foreground line-through")}>{task.title}</span>
+            <span className="text-xs text-muted-foreground">
+              {task.phase}
+              {task.dueDate ? ` · ${dateShort(task.dueDate)}` : ""}
+            </span>
+          </button>
+        </div>
+        <Chip tone={task.done ? "good" : task.overdue ? "bad" : "muted"}>{task.done ? "Done" : task.overdue ? "Overdue" : "Open"}</Chip>
+      </div>
+      <label className="mt-2 grid gap-1 pl-7 text-xs text-muted-foreground">
+        Note
+        <Textarea
+          value={shown}
+          maxLength={COUPLE_NOTE_MAX}
+          rows={2}
+          disabled={actions.busy}
+          placeholder="A short note for your planner"
+          aria-label={`Note on ${task.title}`}
+          className="min-h-11 text-sm text-foreground"
+          onChange={(event) => setNote(event.target.value)}
+          onBlur={() => {
+            const next = note.trim();
+            if (next !== task.coupleNote) actions.onTaskNote(task.id, next);
+          }}
+        />
+      </label>
+    </li>
+  );
+}
+
+function ApprovalSection({ rows, actions }: { rows: PortalApprovalRow[]; actions: CouplePortalActions }) {
+  return (
+    <Panel title="Approvals" subtitle="Your planner asked you to look at these.">
+      <ul className="divide-y">
+        {rows.map((row) => (
+          <ApprovalRow key={`${row.table}:${row.id}`} row={row} actions={actions} />
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function ApprovalRow({ row, actions }: { row: PortalApprovalRow; actions: CouplePortalActions }) {
+  const [comment, setComment] = useState(row.status === "pending" ? "" : row.comment);
+  const waiting = row.status === "pending";
+  return (
+    <li className="py-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="break-words text-sm font-medium">{row.title}</div>
+          <div className="text-xs text-muted-foreground">{row.kind}</div>
+        </div>
+        <ApprovalChip status={row.status} />
+      </div>
+      {waiting ? (
+        <div className="mt-3 grid gap-2">
+          <label className="grid gap-1 text-xs text-muted-foreground">
+            Comment
+            <Textarea
+              value={comment}
+              maxLength={APPROVAL_COMMENT_MAX}
+              rows={2}
+              disabled={actions.busy}
+              placeholder="Needed only if you want a change"
+              aria-label={`Comment on ${row.title}`}
+              className="min-h-11 text-sm text-foreground"
+              onChange={(event) => setComment(event.target.value)}
+            />
+          </label>
+          {row.comment && <p className="break-words text-xs text-muted-foreground">Last note: {row.comment}</p>}
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              type="button"
+              className="h-11 sm:w-auto"
+              disabled={actions.busy}
+              onClick={() => actions.onApproval(row.table, row.id, "approved", comment)}
+            >
+              Approve
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 sm:w-auto"
+              disabled={actions.busy || comment.trim().length === 0}
+              onClick={() => actions.onApproval(row.table, row.id, "changes", comment)}
+            >
+              Request changes
+            </Button>
+          </div>
+        </div>
+      ) : (
+        row.comment && <p className="mt-2 break-words text-sm">{row.comment}</p>
+      )}
+    </li>
   );
 }
 
@@ -168,30 +293,139 @@ function TimelineSection({ rows }: { rows: NonNullable<OpenPortal["timeline"]> }
   );
 }
 
-function BudgetSection({ budget }: { budget: NonNullable<OpenPortal["budget"]> }) {
+function BudgetSection({ budget, actions }: { budget: NonNullable<OpenPortal["budget"]>; actions: CouplePortalActions }) {
+  const leftLabel = budget.leftToPay != null && budget.leftToPay < 0 ? "Over recorded" : "Left to pay";
   return (
-    <Panel title="Budget">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <StatTile label="Target" value={money(budget.target)} />
+    <Panel title="Budget" subtitle="A recorded payment is a demo note. Nothing is charged.">
+      <div className="grid grid-cols-2 gap-3">
         <StatTile label="Projected" value={money(budget.projected)} tone={budget.projected == null ? "muted" : "info"} />
+        <StatTile label="Paid" value={budget.lines.length === 0 ? "—" : money(budget.paid)} tone={budget.paid > 0 ? "good" : "muted"} />
         <StatTile
-          className="col-span-2 sm:col-span-1"
-          label={budget.overBudget ? "Over budget" : "Remaining"}
+          label={leftLabel}
+          value={budget.leftToPay == null ? "—" : money(Math.abs(budget.leftToPay))}
+          tone={budget.leftToPay == null ? "muted" : budget.leftToPay < 0 ? "bad" : "good"}
+        />
+        <StatTile
+          label={budget.overBudget ? "Over target" : "Under target"}
           value={budget.remaining == null ? "—" : money(Math.abs(budget.remaining))}
-          tone={budget.remaining == null ? "muted" : budget.overBudget ? "bad" : "good"}
+          tone={budget.remaining == null ? "muted" : budget.overBudget ? "bad" : "muted"}
         />
       </div>
-      {budget.categories.length > 0 && (
+      {budget.lines.length > 0 && <PaymentForm lines={budget.lines} actions={actions} />}
+      {budget.lines.length > 0 && (
         <ul className="mt-4 divide-y">
-          {budget.categories.map((row) => (
-            <li key={row.category} className="flex items-baseline justify-between gap-3 py-2 text-sm">
-              <span className="min-w-0 break-words">{row.category}</span>
-              <span className="shrink-0 tabular-nums">{money(row.projected)}</span>
+          {budget.lines.map((line) => (
+            <li key={line.id} className="py-2.5">
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="min-w-0 break-words">
+                  {line.description || line.category}
+                  {line.description && <span className="mt-0.5 block text-xs text-muted-foreground">{line.category}</span>}
+                </span>
+                <span className="shrink-0 text-right tabular-nums">
+                  <span className="block">{line.projected == null ? "—" : money(line.projected)}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {money(line.paid)} paid
+                    {line.remaining == null ? "" : ` · ${money(Math.abs(line.remaining))} ${line.remaining < 0 ? "over" : "left"}`}
+                  </span>
+                </span>
+              </div>
+              {line.records.length > 0 && (
+                <ul className="mt-1 text-xs text-muted-foreground">
+                  {line.records.map((record) => (
+                    <li key={record.id} className="break-words">
+                      {dateShort(record.paidOn)} · {money(record.amount)}
+                      {record.memo ? ` · ${record.memo}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           ))}
         </ul>
       )}
     </Panel>
+  );
+}
+
+function PaymentForm({ lines, actions }: { lines: PortalBudgetLineRow[]; actions: CouplePortalActions }) {
+  const [lineId, setLineId] = useState(lines[0]?.id ?? "");
+  const [paidOn, setPaidOn] = useState(todayIso());
+  const [amount, setAmount] = useState("");
+  const [memo, setMemo] = useState("");
+  const selected = lines.some((line) => line.id === lineId) ? lineId : (lines[0]?.id ?? "");
+
+  return (
+    <form
+      className="mt-4 grid gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const parsed = Number(amount);
+        if (!selected || !Number.isFinite(parsed) || parsed <= 0) return;
+        actions.onPayment(selected, parsed, paidOn, memo);
+        setAmount("");
+        setMemo("");
+      }}
+    >
+      <p className="text-sm font-medium">Record a payment</p>
+      <label className="grid gap-1 text-xs text-muted-foreground">
+        Budget line
+        <select
+          value={selected}
+          aria-label="Budget line"
+          disabled={actions.busy}
+          onChange={(event) => setLineId(event.target.value)}
+          className="h-11 w-full rounded-md border border-input bg-transparent px-3 text-sm text-foreground"
+        >
+          {lines.map((line) => (
+            <option key={line.id} value={line.id}>
+              {line.description || line.category}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 text-xs text-muted-foreground">
+          Date
+          <Input
+            type="date"
+            required
+            value={paidOn}
+            disabled={actions.busy}
+            aria-label="Payment date"
+            className="h-11"
+            onChange={(event) => setPaidOn(event.target.value)}
+          />
+        </label>
+        <label className="grid gap-1 text-xs text-muted-foreground">
+          Amount
+          <Input
+            inputMode="decimal"
+            required
+            value={amount}
+            disabled={actions.busy}
+            placeholder="0"
+            aria-label="Payment amount"
+            className="h-11"
+            onChange={(event) => setAmount(event.target.value)}
+          />
+        </label>
+      </div>
+      <label className="grid gap-1 text-xs text-muted-foreground">
+        Memo, optional
+        <Input
+          value={memo}
+          maxLength={PAYMENT_MEMO_MAX}
+          disabled={actions.busy}
+          placeholder="Deposit"
+          aria-label="Payment memo"
+          className="h-11"
+          onChange={(event) => setMemo(event.target.value)}
+        />
+      </label>
+      <Button type="submit" className="h-11 w-full sm:w-auto" disabled={actions.busy}>
+        Mark as paid
+      </Button>
+    </form>
   );
 }
 
