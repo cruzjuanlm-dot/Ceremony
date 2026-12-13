@@ -2,22 +2,23 @@ import { normalizePortalShare } from "~/lib/portal";
 
 import { applyCoupleWrite, requestCoupleApproval, type ApprovalTable, type CoupleAccessResult, type CoupleWrite } from "./couple-access";
 import { seedDataset } from "./seed";
-import type {
-  ApprovalStatus,
-  Booking,
-  BudgetLine,
-  Client,
-  Dataset,
-  DocumentRecord,
-  FeeModel,
-  LinePayment,
-  Plan,
-  PortalShare,
-  TableName,
-  Tables,
-  Task,
-  TimelineItem,
-  Workspace,
+import {
+  DAY_OF_MARKS,
+  type ApprovalStatus,
+  type Booking,
+  type BudgetLine,
+  type Client,
+  type Dataset,
+  type DocumentRecord,
+  type FeeModel,
+  type LinePayment,
+  type Plan,
+  type PortalShare,
+  type TableName,
+  type Tables,
+  type Task,
+  type TimelineItem,
+  type Workspace,
 } from "./types";
 
 /**
@@ -33,14 +34,18 @@ import type {
  */
 
 /**
- * v10 — the couple can act on their own wedding.
+ * v11 — the couple can act on their own wedding.
  * A task assigned to them gains `coupleNote`. A budget line, vendor booking, or
  * document gains an approval status (blank means the planner has not asked).
  * `linePayments` holds demo records the couple marked paid. It is not a card charge.
- * The newest readable key from v4 through v10 wins, and that blob is copied forward.
+ *
+ * v10 — a timeline cue can be marked started, done, or late (`dayStatus`, `delayMin`).
+ * A missing mark is upcoming. A missing or unusable delay is zero, which is on time.
+ *
+ * The newest readable key from v4 through v11 wins, and that blob is copied forward.
  * Older keys are left in place.
  *
- * v9 added a couple view (`portalShares`).
+ * v9 added a read-only couple view (`portalShares`).
  * v8 added sub-events. A budget line, vendor booking, or timeline cue can point at one.
  * Those links stay blank, and the list stays empty, until someone sets them.
  * v7 added service-charge and tax percents. Blank stays blank — it is not zero.
@@ -51,11 +56,8 @@ import type {
  *
  * Anything older than v4, or unreadable, is re-seeded.
  * Running the migration twice changes nothing the second time.
- *
- * Draft PR #7 also uses version 10 for day-of mode. Whichever of these lands second
- * needs a one-line renumber so the two migrations do not share a key.
  */
-const VERSION = 10;
+const VERSION = 11;
 const OLDEST_VERSION = 4;
 const PLAN_KEY = "ceremony-demo:plan";
 const dataKey = (plan: Plan, version = VERSION) => `ceremony-demo:v${version}:${plan}`;
@@ -66,6 +68,8 @@ const FEE_MODELS: readonly FeeModel[] = ["flat", "percent", "hybrid", "hourly"];
  * Fill fields an older save doesn't have.
  * A legacy `planningFee` becomes a flat fee. Service charge, tax, and sub-event
  * links stay blank. Missing tip envelopes and couple-view rows become empty lists.
+ * A timeline cue with no day-of mark is upcoming, and a missing delay is zero.
+ * Tasks gain an empty couple note; approvable items and demo line payments are filled in.
  * Unknown couple-view sections are dropped, and a share for a missing wedding is removed.
  */
 export function migrateDemoDataset(raw: Dataset): { data: Dataset; changed: boolean } {
@@ -131,17 +135,35 @@ export function migrateDemoDataset(raw: Dataset): { data: Dataset; changed: bool
   }
   if (Array.isArray(tables.timeline)) {
     for (const row of tables.timeline) {
-      const legacy = row as TimelineItem;
-      if (legacy.subEventId === undefined) {
-        legacy.subEventId = null;
-        changed = true;
-      }
+      if (migrateTimelineCue(row)) changed = true;
     }
   }
 
   if (migratePortalShares(tables, plan)) changed = true;
   if (migrateCoupleWrites(tables)) changed = true;
   return { data: raw, changed };
+}
+
+const DAY_OF_MARK_SET = new Set<string>(DAY_OF_MARKS);
+
+/** A cue from an older save has no day-of mark. Upcoming and zero minutes late match "not touched". */
+function migrateTimelineCue(row: TimelineItem): boolean {
+  let changed = false;
+  if (row.subEventId === undefined) {
+    row.subEventId = null;
+    changed = true;
+  }
+  if (!DAY_OF_MARK_SET.has(row.dayStatus)) {
+    row.dayStatus = "upcoming";
+    changed = true;
+  }
+  const delay = row.delayMin;
+  const clean = typeof delay === "number" && Number.isFinite(delay) && delay >= 0 ? Math.round(delay) : 0;
+  if (row.delayMin !== clean) {
+    row.delayMin = clean;
+    changed = true;
+  }
+  return changed;
 }
 
 const APPROVAL_OK: readonly ApprovalStatus[] = ["none", "pending", "approved", "changes"];

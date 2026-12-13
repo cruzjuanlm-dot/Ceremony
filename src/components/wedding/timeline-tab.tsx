@@ -1,5 +1,6 @@
 import { memo, useCallback, useState } from "react";
-import { Printer, Trash2 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Printer, SunMedium, Trash2 } from "lucide-react";
 
 import { Button } from "@libretto-ui/button";
 import {
@@ -69,6 +70,7 @@ export function TimelineTab({ wedding }: { wedding: Wedding }) {
                 Start from template
               </Button>
               <AddTimelineItemButton wedding={wedding} subEvents={subEvents} />
+              <DayOfLink weddingId={wedding.id} />
             </div>
           }
         >
@@ -100,6 +102,7 @@ export function TimelineTab({ wedding }: { wedding: Wedding }) {
         </div>
         <div className="no-print flex gap-2">
           <AddTimelineItemButton wedding={wedding} subEvents={subEvents} eventFilter={eventFilter} />
+          <DayOfLink weddingId={wedding.id} />
           <Button size="sm" variant="outline" onClick={() => window.print()}>
             <Printer />
             Print day sheet
@@ -248,6 +251,17 @@ const TimelineRow = memo(function TimelineRow({
     </TableRow>
   );
 });
+
+function DayOfLink({ weddingId }: { weddingId: string }) {
+  return (
+    <Button size="sm" variant="outline" className="h-11 px-4" asChild>
+      <Link to="/day-of/$weddingId" params={{ weddingId }}>
+        <SunMedium />
+        Day-of
+      </Link>
+    </Button>
+  );
+}
 
 /** Booked vendors in arrival order, with who to call. Arrival is editable here. */
 function CallSheet({ wedding, eventFilter }: { wedding: Wedding; eventFilter: string }) {

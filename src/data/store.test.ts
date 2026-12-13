@@ -183,10 +183,32 @@ test("tips, fee terms, tax, sub-events, and a couple-view share survive together
   expect(again.data).toBe(migrated.data);
 });
 
+test("a timeline cue gains an upcoming mark, and a bad delay becomes zero", () => {
+  const legacy = {
+    tables: {
+      clients: [{ feeModel: "flat", feeFlat: 1, feePercent: null, feeHours: null, feeRate: null }],
+      timeline: [
+        { title: "Ceremony", subEventId: "sub_1", dayStatus: "nope", delayMin: -5 },
+        { title: "Dinner", subEventId: null, dayStatus: "done", delayMin: 20 },
+      ],
+    },
+  } as unknown as Dataset;
+
+  const next = migrateDemoDataset(legacy);
+  expect(next.changed).toBe(true);
+  expect(next.data.tables.timeline[0]).toMatchObject({ dayStatus: "upcoming", delayMin: 0, subEventId: "sub_1" });
+  expect(next.data.tables.timeline[1]).toMatchObject({ dayStatus: "done", delayMin: 20 });
+
+  const again = migrateDemoDataset(next.data);
+  expect(again.changed).toBe(false);
+  expect(again.data.tables.timeline[0]?.dayStatus).toBe("upcoming");
+  expect(again.data.tables.timeline[1]?.delayMin).toBe(20);
+});
+
 test("storage prefers the newest readable save and migrates every older version", () => {
   const now = new Date(2026, 10, 26);
   const seeded = seedDataset("pro", now);
-  const current = resolveStoredDataset({ 10: JSON.stringify(seeded), 4: "{}" }, "pro", now);
+  const current = resolveStoredDataset({ 11: JSON.stringify(seeded), 4: "{}" }, "pro", now);
   expect(current.persist).toBe(false);
   expect(current.data.tables.weddings).toHaveLength(seeded.tables.weddings.length);
 
@@ -214,6 +236,8 @@ test("storage prefers the newest readable save and migrates every older version"
   expect(fromV4.data.tables.gratuities).toEqual([]);
   expect(fromV4.data.tables.bookings[0]?.subEventId).toBeNull();
   expect(fromV4.data.tables.timeline[0]?.subEventId).toBeNull();
+  expect(fromV4.data.tables.timeline[0]?.dayStatus).toBe("upcoming");
+  expect(fromV4.data.tables.timeline[0]?.delayMin).toBe(0);
   expect(fromV4.data.tables.portalShares).toEqual([]);
   expect(fromV4.data.tables.linePayments).toEqual([]);
   expect(fromV4.data.tables.budgetLines[0]?.approval).toBe("none");
@@ -263,6 +287,8 @@ test("storage prefers the newest readable save and migrates every older version"
   expect(fromV8.data.tables.budgetLines[0]?.subEventId).toBe("sub_welcome");
   expect(fromV8.data.tables.bookings[0]?.subEventId).toBe("sub_welcome");
   expect(fromV8.data.tables.timeline[0]?.subEventId).toBe("sub_welcome");
+  expect(fromV8.data.tables.timeline[0]?.dayStatus).toBe("upcoming");
+  expect(fromV8.data.tables.timeline[0]?.delayMin).toBe(0);
   expect(fromV8.data.tables.gratuities[0]?.handedBy).toBe("couple");
   expect(fromV8.data.tables.clients[0]?.feeModel).toBe("percent");
   expect(fromV8.data.tables.clients[0]?.feePercent).toBe(10);
@@ -295,6 +321,21 @@ test("storage prefers the newest readable save and migrates every older version"
   expect(fromPortal.data.tables.gratuities).toEqual([]);
   expect(fromPortal.data.tables.subEvents).toEqual([]);
 
+  const v10DayOf = {
+    workspace,
+    tables: {
+      weddings: [{ id: "wed_10", title: "From v10" }],
+      clients: [{ feeModel: "flat", feeFlat: 1, feePercent: null, feeHours: null, feeRate: null }],
+      timeline: [{ title: "First look", dayStatus: "delayed", delayMin: 30 }],
+      portalShares: [],
+    },
+  };
+  const fromV10 = resolveStoredDataset({ 10: JSON.stringify(v10DayOf) }, "pro", now);
+  expect(fromV10.persist).toBe(true);
+  expect(fromV10.data.tables.weddings[0]?.title).toBe("From v10");
+  expect(fromV10.data.tables.timeline[0]).toMatchObject({ dayStatus: "delayed", delayMin: 30 });
+  expect(fromV10.data.tables.linePayments).toEqual([]);
+
   const fresh = resolveStoredDataset({}, "diy", now);
   expect(fresh.persist).toBe(true);
   expect(fresh.data.workspace.plan).toBe("diy");
@@ -302,6 +343,31 @@ test("storage prefers the newest readable save and migrates every older version"
   expect(Array.isArray(fresh.data.tables.gratuities)).toBe(true);
   expect(Array.isArray(fresh.data.tables.subEvents)).toBe(true);
   expect(Array.isArray(fresh.data.tables.linePayments)).toBe(true);
+});
+
+test("a version 10 save keeps day-of marks and gains couple write fields", () => {
+  const raw = {
+    workspace,
+    tables: {
+      weddings: [{ id: "wed_1", title: "Camila & Andrés" }],
+      tasks: [{ id: "tsk_1", weddingId: "wed_1", title: "Mail invitations", owner: "couple", done: false, phase: "2–4 months" }],
+      budgetLines: [{ id: "bl_1", description: "Flowers", estimate: 800 }],
+      timeline: [{ id: "tml_1", title: "Ceremony", dayStatus: "started", delayMin: 12 }],
+      portalShares: [],
+    },
+  } as unknown as Dataset;
+
+  const migrated = migrateDemoDataset(raw);
+  expect(migrated.changed).toBe(true);
+  expect(migrated.data.tables.timeline[0]).toMatchObject({ dayStatus: "started", delayMin: 12 });
+  expect(migrated.data.tables.tasks[0]?.coupleNote).toBe("");
+  expect(migrated.data.tables.budgetLines[0]?.approval).toBe("none");
+  expect(migrated.data.tables.budgetLines[0]?.approvalComment).toBe("");
+  expect(migrated.data.tables.linePayments).toEqual([]);
+
+  const again = migrateDemoDataset(migrated.data);
+  expect(again.changed).toBe(false);
+  expect(again.data).toBe(migrated.data);
 });
 
 test("a version 9 save gains couple notes, approval fields, and an empty payment list", () => {

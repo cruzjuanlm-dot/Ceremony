@@ -20,6 +20,7 @@ Audited against the owner navigation sketch and `docs/WEDDING_INDUSTRY_RESEARCH.
 | New wedding plan | Creating a wedding seeds estimates-only budget lines (research §6 categories), a months-out checklist, and a ceremony-relative timeline. |
 | Service charge and tax | Venue and catering lines carry a service-charge percent and a sales-tax percent. `serviceChargeAndTax()` in `src/lib/finance.ts` turns those into dollars beside the contract. The amount is not a tip. Blank percents stay blank. Budget totals include the charge. |
 | Sub-events | Welcome party, rehearsal, ceremony, cocktail hour, reception, after-party, and brunch. Each has a date, a time, and a location. A budget line, a vendor booking, or a timeline cue can point at one. Budget, vendors, and timeline filter by it. The wedding date is still the ceremony day. |
+| Day-of mode | A phone run of show for one wedding. Now and next follow the phone clock, or a demo clock. A cue can be marked started, done, or late. A late cue pushes the cues after it. The role and the booked vendor's contact show on the cue. The planner's timeline editor is unchanged. |
 
 ## Next, in order
 

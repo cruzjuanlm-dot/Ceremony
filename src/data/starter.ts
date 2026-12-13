@@ -250,6 +250,8 @@ export function starterTimeline(
     location: b.location,
     owner: b.owner,
     notes: b.notes,
+    dayStatus: "upcoming",
+    delayMin: 0,
   }));
 }
 
