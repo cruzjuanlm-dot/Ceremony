@@ -1,4 +1,5 @@
 import { normalizePortalShare } from "~/lib/portal";
+import { applyHouseholdRsvp, migrateHouseholds, type RsvpResult, type RsvpSubmission } from "~/lib/rsvp";
 
 import { applyCoupleWrite, requestCoupleApproval, type ApprovalTable, type CoupleAccessResult, type CoupleWrite } from "./couple-access";
 import { seedDataset } from "./seed";
@@ -34,6 +35,10 @@ import {
  */
 
 /**
+ * v12 — households are their own rows. A guest belongs to one household, RSVPs
+ * per invited sub-event, and can record meal, dietary, and accessibility details.
+ * A wedding gains the meal options guests may pick.
+ *
  * v11 — the couple can act on their own wedding.
  * A task assigned to them gains `coupleNote`. A budget line, vendor booking, or
  * document gains an approval status (blank means the planner has not asked).
@@ -42,7 +47,7 @@ import {
  * v10 — a timeline cue can be marked started, done, or late (`dayStatus`, `delayMin`).
  * A missing mark is upcoming. A missing or unusable delay is zero, which is on time.
  *
- * The newest readable key from v4 through v11 wins, and that blob is copied forward.
+ * The newest readable key from v4 through v12 wins, and that blob is copied forward.
  * Older keys are left in place.
  *
  * v9 added a read-only couple view (`portalShares`).
@@ -57,7 +62,7 @@ import {
  * Anything older than v4, or unreadable, is re-seeded.
  * Running the migration twice changes nothing the second time.
  */
-const VERSION = 11;
+const VERSION = 12;
 const OLDEST_VERSION = 4;
 const PLAN_KEY = "ceremony-demo:plan";
 const dataKey = (plan: Plan, version = VERSION) => `ceremony-demo:v${version}:${plan}`;
@@ -71,6 +76,7 @@ const FEE_MODELS: readonly FeeModel[] = ["flat", "percent", "hybrid", "hourly"];
  * A timeline cue with no day-of mark is upcoming, and a missing delay is zero.
  * Tasks gain an empty couple note; approvable items and demo line payments are filled in.
  * Unknown couple-view sections are dropped, and a share for a missing wedding is removed.
+ * Households are built from the older guest labels, and guest RSVP fields are filled in.
  */
 export function migrateDemoDataset(raw: Dataset): { data: Dataset; changed: boolean } {
   if (!raw?.tables) return { data: raw, changed: false };
@@ -141,6 +147,7 @@ export function migrateDemoDataset(raw: Dataset): { data: Dataset; changed: bool
 
   if (migratePortalShares(tables, plan)) changed = true;
   if (migrateCoupleWrites(tables)) changed = true;
+  if (migrateHouseholds(tables)) changed = true;
   return { data: raw, changed };
 }
 
@@ -462,6 +469,19 @@ export function commitCoupleWrite(weddingId: string, write: CoupleWrite): Couple
   const data = dataset();
   const ready = write.kind === "linePayment" && !write.id ? { ...write, id: newId("lnp") } : write;
   const result = applyCoupleWrite(data.tables, weddingId, ready);
+  if (!result.ok) return result;
+  data.tables = result.tables;
+  persist();
+  return result;
+}
+
+/**
+ * Apply one household RSVP to the open demo. The wedding id comes from the
+ * shared link, not from the form.
+ */
+export function commitHouseholdRsvp(weddingId: string, submission: RsvpSubmission): RsvpResult {
+  const data = dataset();
+  const result = applyHouseholdRsvp(data.tables, weddingId, submission, new Date().toISOString(), () => newId("gst"));
   if (!result.ok) return result;
   data.tables = result.tables;
   persist();

@@ -7,8 +7,9 @@ import { Input } from "@libretto-ui/input";
 import { Label } from "@libretto-ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@libretto-ui/select";
 
-import { useInsert } from "~/data/hooks";
-import type { Guest, MealChoice, RsvpStatus, Wedding } from "~/data/types";
+import { useInsert, useRows } from "~/data/hooks";
+import { blankGuestRsvp, type Guest, type MealChoice, type RsvpStatus, type Wedding } from "~/data/types";
+import { attendanceForInvite, blankHousehold, inviteCodeFrom } from "~/lib/rsvp";
 
 import { MEAL_OPTIONS, RSVP_OPTIONS } from "./couple";
 
@@ -37,15 +38,33 @@ export function AddGuestButton({
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const insert = useInsert("guests");
+  const insertHousehold = useInsert("households");
+  const householdsRows = useRows("households").filter((row) => row.weddingId === wedding.id);
+  const subEvents = useRows("subEvents").filter((row) => row.weddingId === wedding.id);
   const set = <K extends keyof typeof EMPTY>(k: K, v: (typeof EMPTY)[K]) => setForm((f) => ({ ...f, [k]: v }));
   const name = `${form.firstName.trim()} ${form.lastName.trim()}`.trim();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.firstName.trim()) return;
+    const householdName = form.household.trim() || name;
+    let household = householdsRows.find((row) => row.name === householdName);
+    if (!household) {
+      const used = new Set(householdsRows.map((row) => row.inviteCode));
+      household = await insertHousehold.mutateAsync(
+        blankHousehold({
+          weddingId: wedding.id,
+          name: householdName,
+          inviteCode: inviteCodeFrom(householdName, used),
+          invitedSubEventIds: subEvents.map((event) => event.id),
+          childrenPolicy: form.meal === "kids" ? "allowed" : "adults_only",
+        }),
+      );
+    }
+    const invited = household.invitedSubEventIds;
     await insert.mutateAsync({
       weddingId: wedding.id,
-      household: form.household.trim() || name,
+      household: household.name,
       firstName: form.firstName.trim(),
       lastName: form.lastName.trim(),
       side: form.side,
@@ -58,6 +77,9 @@ export function AddGuestButton({
       role: form.role.trim(),
       table: null,
       email: form.email.trim(),
+      ...blankGuestRsvp(),
+      householdId: household.id,
+      attendance: attendanceForInvite(invited, form.rsvp),
     });
     setForm(EMPTY);
     setOpen(false);

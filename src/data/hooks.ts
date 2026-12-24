@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import { rsvpMessage, type RsvpSubmission } from "~/lib/rsvp";
+
 import type { ApprovalTable, CoupleWrite } from "./couple-access";
 import { coupleWriteMessage } from "./couple-access";
 import * as store from "./store";
@@ -99,6 +101,21 @@ export function useCoupleWrite(weddingId: string | null) {
       if (!weddingId) return Promise.reject(new Error("This plan is not on this device."));
       const result = store.commitCoupleWrite(weddingId, write);
       if (!result.ok) return Promise.reject(new Error(coupleWriteMessage(result.reason)));
+      return Promise.resolve(result);
+    },
+    onSuccess: refresh,
+    onError,
+  });
+}
+
+/** Guest self-service RSVP. The wedding id is the one in the shared link. */
+export function useHouseholdRsvp(weddingId: string | null) {
+  const refresh = useRefreshPlan();
+  return useMutation({
+    mutationFn: (submission: RsvpSubmission) => {
+      if (!weddingId) return Promise.reject(new Error("This wedding is not on this device."));
+      const result = store.commitHouseholdRsvp(weddingId, submission);
+      if (!result.ok) return Promise.reject(new Error(rsvpMessage(result.reason)));
       return Promise.resolve(result);
     },
     onSuccess: refresh,
