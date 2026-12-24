@@ -93,6 +93,7 @@ export function NewClientButton({ onCreated }: { onCreated?: (id: string) => voi
         style: "",
         importantNotes: "",
         rainPlan: "",
+        mealOptions: ["beef", "fish", "chicken", "vegetarian", "kids"],
         createdAt: today,
       });
       await writeStarter(w, ws.plan, c, {

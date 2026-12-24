@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { CloudRain, MapPin } from "lucide-react";
 
 import { Button } from "@libretto-ui/button";
@@ -24,7 +25,15 @@ export interface CouplePortalActions {
 }
 
 /** The couple's plan. It draws a projection and offers only the writes that projection names. */
-export function CouplePortalView({ view, actions }: { view: OpenPortal; actions: CouplePortalActions }) {
+export function CouplePortalView({
+  view,
+  actions,
+  weddingId,
+}: {
+  view: OpenPortal;
+  actions: CouplePortalActions;
+  weddingId?: string;
+}) {
   const brand = view.brand === view.title ? "Ceremony" : view.brand;
   return (
     <div className="min-h-svh bg-background text-foreground">
@@ -58,7 +67,7 @@ export function CouplePortalView({ view, actions }: { view: OpenPortal; actions:
               {view.files && <FileSection rows={view.files} />}
             </div>
           )}
-          {view.guests && <GuestSection guests={view.guests} />}
+          {view.guests && <GuestSection guests={view.guests} weddingId={weddingId} />}
         </div>
       </main>
     </div>
@@ -533,10 +542,21 @@ function FileSection({ rows }: { rows: NonNullable<OpenPortal["files"]> }) {
   );
 }
 
-function GuestSection({ guests }: { guests: NonNullable<OpenPortal["guests"]> }) {
+function GuestSection({ guests, weddingId }: { guests: NonNullable<OpenPortal["guests"]>; weddingId?: string }) {
   const { summary } = guests;
   return (
-    <Panel title="Guests">
+    <Panel
+      title="Guests"
+      actions={
+        weddingId ? (
+          <Button asChild variant="outline" size="sm" className="min-h-11">
+            <Link to="/rsvp/$weddingId" params={{ weddingId }} target="_blank" rel="noreferrer">
+              Guest RSVP link
+            </Link>
+          </Button>
+        ) : undefined
+      }
+    >
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile label="Invited" value={summary.invited} />
         <StatTile label="Attending" value={summary.attending} tone="good" />
