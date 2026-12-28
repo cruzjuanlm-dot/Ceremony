@@ -51,6 +51,7 @@ function PortalPage() {
   return (
     <CouplePortalView
       view={view}
+      weddingId={wedding.id}
       actions={{
         busy: write.isPending,
         onTaskDone: (taskId, done) => write.mutate({ kind: "taskDone", taskId, done }),

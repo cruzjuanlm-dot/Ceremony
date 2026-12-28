@@ -24,6 +24,7 @@ function wedding(patch: Partial<Wedding> = {}): Wedding {
     style: "Modern tropical",
     importantNotes: "NOTE_IMPORTANT wheelchair ramp",
     rainPlan: "Move ceremony to the covered terrace",
+    mealOptions: ["beef", "fish", "chicken", "vegetarian", "kids"],
     createdAt: "2026-01-01",
     ...patch,
   };
@@ -163,6 +164,11 @@ function guest(id: string, weddingId: string, firstName: string, email: string):
     role: "",
     table: 1,
     email,
+    householdId: "hh_reyes",
+    attendance: {},
+    dietaryPresets: [],
+    accessibility: "",
+    age: null,
   };
 }
 

@@ -32,6 +32,7 @@ test("a saved demo gains blank service-charge fields and keeps a legacy flat fee
   expect(next.data.tables.gratuities).toEqual([]);
   expect(next.data.tables.portalShares).toEqual([]);
   expect(next.data.tables.linePayments).toEqual([]);
+  expect(next.data.tables.households).toEqual([]);
   expect(next.data.tables.budgetLines[0]?.approval).toBe("none");
   expect(next.data.tables.budgetLines[0]?.approvalComment).toBe("");
   expect("planningFee" in (next.data.tables.clients[0] as object)).toBe(false);
@@ -208,9 +209,10 @@ test("a timeline cue gains an upcoming mark, and a bad delay becomes zero", () =
 test("storage prefers the newest readable save and migrates every older version", () => {
   const now = new Date(2026, 10, 26);
   const seeded = seedDataset("pro", now);
-  const current = resolveStoredDataset({ 11: JSON.stringify(seeded), 4: "{}" }, "pro", now);
+  const current = resolveStoredDataset({ 12: JSON.stringify(seeded), 11: "{}", 4: "{}" }, "pro", now);
   expect(current.persist).toBe(false);
   expect(current.data.tables.weddings).toHaveLength(seeded.tables.weddings.length);
+  expect(current.data.tables.households.length).toBeGreaterThan(0);
 
   const v4 = {
     workspace,
@@ -244,6 +246,7 @@ test("storage prefers the newest readable save and migrates every older version"
   expect(fromV4.data.tables.budgetLines[0]?.approvalComment).toBe("");
   expect(fromV4.data.tables.bookings[0]?.approval).toBe("none");
   expect(fromV4.data.tables.bookings[0]?.approvalComment).toBe("");
+  expect(fromV4.data.tables.households).toEqual([]);
 
   const v6 = {
     workspace,
@@ -343,6 +346,41 @@ test("storage prefers the newest readable save and migrates every older version"
   expect(Array.isArray(fresh.data.tables.gratuities)).toBe(true);
   expect(Array.isArray(fresh.data.tables.subEvents)).toBe(true);
   expect(Array.isArray(fresh.data.tables.linePayments)).toBe(true);
+  expect(Array.isArray(fresh.data.tables.households)).toBe(true);
+});
+
+test("a version 11 save gains households and keeps weddings, guests, and the couple view", () => {
+  const now = new Date(2026, 10, 26);
+  const seeded = seedDataset("pro", now);
+  const v11 = JSON.parse(JSON.stringify(seeded)) as typeof seeded;
+  delete (v11.tables as { households?: unknown }).households;
+  for (const wedding of v11.tables.weddings) {
+    delete (wedding as { mealOptions?: unknown }).mealOptions;
+  }
+  for (const guest of v11.tables.guests) {
+    delete (guest as { householdId?: unknown }).householdId;
+    delete (guest as { attendance?: unknown }).attendance;
+    delete (guest as { dietaryPresets?: unknown }).dietaryPresets;
+    delete (guest as { accessibility?: unknown }).accessibility;
+    delete (guest as { age?: unknown }).age;
+  }
+
+  const fromV11 = resolveStoredDataset({ 11: JSON.stringify(v11) }, "pro", now);
+  expect(fromV11.persist).toBe(true);
+  expect(fromV11.data.tables.weddings.map((w) => w.title)).toEqual(seeded.tables.weddings.map((w) => w.title));
+  expect(fromV11.data.tables.guests).toHaveLength(seeded.tables.guests.length);
+  expect(fromV11.data.tables.subEvents).toHaveLength(seeded.tables.subEvents.length);
+  expect(fromV11.data.tables.budgetLines).toHaveLength(seeded.tables.budgetLines.length);
+  expect(fromV11.data.tables.tasks).toHaveLength(seeded.tables.tasks.length);
+  expect(fromV11.data.tables.portalShares).toEqual(seeded.tables.portalShares);
+  expect(fromV11.data.tables.households.length).toBeGreaterThan(0);
+  expect(fromV11.data.tables.guests.every((g) => g.householdId)).toBe(true);
+  expect(fromV11.data.tables.weddings.every((w) => w.mealOptions.length > 0)).toBe(true);
+
+  const again = migrateDemoDataset(fromV11.data);
+  expect(again.changed).toBe(false);
+  expect(again.data.tables.households).toHaveLength(fromV11.data.tables.households.length);
+  expect(again.data.tables.guests[0]?.householdId).toBe(fromV11.data.tables.guests[0]?.householdId);
 });
 
 test("a version 10 save keeps day-of marks and gains couple write fields", () => {

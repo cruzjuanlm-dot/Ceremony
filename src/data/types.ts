@@ -82,6 +82,11 @@ export interface Wedding {
   importantNotes: string;
   /** Rain plan / contingencies. Florida + Puerto Rico weddings are outdoors a lot. */
   rainPlan: string;
+  /**
+   * Meals a guest can pick when attending a seated meal.
+   * An empty list means the default set. Blank is not "no meal".
+   */
+  mealOptions: MealChoice[];
   createdAt: string;
 }
 
@@ -336,11 +341,49 @@ export interface TimelineItem {
 export type RsvpStatus = "pending" | "attending" | "declined";
 export type MealChoice = "beef" | "fish" | "chicken" | "vegetarian" | "kids";
 
+export const DEFAULT_MEAL_OPTIONS: readonly MealChoice[] = ["beef", "fish", "chicken", "vegetarian", "kids"];
+
+export const DIETARY_PRESETS = ["gluten_free", "nut_allergy", "shellfish", "vegan", "vegetarian", "dairy_free"] as const;
+export type DietaryPreset = (typeof DIETARY_PRESETS)[number];
+
+export type ChildrenPolicy = "allowed" | "adults_only";
+
+/**
+ * One invitation grouping. Guests still carry the household label for the planner table;
+ * this row is the RSVP rules: who is invited where, plus-ones, children, and the last reply.
+ */
+export interface Household {
+  id: string;
+  weddingId: string;
+  /** Display label — "The Rivera family", or one guest's name. */
+  name: string;
+  /** Short code a guest can type instead of a name. Unique within the wedding. */
+  inviteCode: string;
+  /** Sub-events this household may RSVP to. Empty means none are open yet. */
+  invitedSubEventIds: string[];
+  /** How many plus-ones this household may add. Zero means none. */
+  plusOneLimit: number;
+  /** True: a plus-one must be named. False: an unnamed slot is allowed. */
+  plusOneNamed: boolean;
+  childrenPolicy: ChildrenPolicy;
+  /** Cap on child guests. Null means no extra cap when children are allowed. */
+  childrenLimit: number | null;
+  notes: string;
+  songRequest: string;
+  accessibilityNotes: string;
+  /** Instant of the last guest RSVP. Null until someone submits. */
+  lastSubmittedAt: string | null;
+  /** Demo lookup hint. Empty on ordinary households. */
+  demoHint: string;
+}
+
 export interface Guest {
   id: string;
   weddingId: string;
   /** Invitations go to households ("The Rivera family"), not individuals. */
   household: string;
+  /** The household row this guest belongs to. Blank only on a save that has not migrated. */
+  householdId: string;
   firstName: string;
   lastName: string;
   side: "partner1" | "partner2" | "both";
@@ -354,6 +397,17 @@ export interface Guest {
   role: string;
   table: number | null;
   email: string;
+  /** Per invited sub-event. Keys outside the household invitation are dropped. */
+  attendance: Record<string, RsvpStatus>;
+  dietaryPresets: DietaryPreset[];
+  accessibility: string;
+  /** Child's age in years. Null when unknown or the guest is not a child. */
+  age: number | null;
+}
+
+/** Fields a newly added guest needs so an older insert path still type-checks after migration. */
+export function blankGuestRsvp(): Pick<Guest, "householdId" | "attendance" | "dietaryPresets" | "accessibility" | "age"> {
+  return { householdId: "", attendance: {}, dietaryPresets: [], accessibility: "", age: null };
 }
 
 export interface RoomBlock {
@@ -465,6 +519,7 @@ export interface Tables {
   tasks: Task;
   timeline: TimelineItem;
   guests: Guest;
+  households: Household;
   roomBlocks: RoomBlock;
   appointments: Appointment;
   emails: Email;

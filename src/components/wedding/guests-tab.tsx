@@ -9,6 +9,7 @@ import { SegmentedControl } from "@libretto-ui/segmented-control";
 import { Chip, EmptyState, Meter, Panel, StatTile } from "~/components/kit";
 import { useRemove, useUpdate, useWeddingRows, useWorkspace } from "~/data/hooks";
 import type { Guest, MealChoice, RsvpStatus, Wedding } from "~/data/types";
+import { attendanceForInvite } from "~/lib/rsvp";
 import { guestSummary } from "~/lib/finance";
 import { dateLong, pct } from "~/lib/format";
 import { MEAL_LABEL } from "~/lib/wedding";
@@ -17,6 +18,8 @@ import { cn } from "~/shared/libretto";
 import { AddGuestButton } from "./guests/add-guest-dialog";
 import { fullName, sideLabels } from "./guests/couple";
 import { GuestTable } from "./guests/guest-table";
+import { RsvpRollups } from "./guests/rsvp-rollups";
+import { GuestRsvpShare } from "./guests/rsvp-share";
 import { Seating } from "./guests/seating";
 
 type RsvpLens = "all" | RsvpStatus;
@@ -25,6 +28,8 @@ type View = "guests" | "tables";
 export function GuestsTab({ wedding }: { wedding: Wedding }) {
   const plan = useWorkspace().plan;
   const guests = useWeddingRows("guests", wedding.id);
+  const households = useWeddingRows("households", wedding.id);
+  const subEvents = useWeddingRows("subEvents", wedding.id);
   const { mutate: update } = useUpdate("guests");
   const { mutate: remove } = useRemove("guests");
 
@@ -37,7 +42,24 @@ export function GuestsTab({ wedding }: { wedding: Wedding }) {
   const sideLabel = useMemo(() => sideLabels(wedding.title), [wedding.title]);
   const summary = guestSummary(guests);
 
-  const onPatch = useCallback((id: string, patch: Partial<Guest>) => update({ id, patch }), [update]);
+  const onPatch = useCallback(
+    (id: string, patch: Partial<Guest>) => {
+      const guest = guests.find((row) => row.id === id);
+      const household = households.find((row) => row.id === guest?.householdId);
+      if (patch.rsvp && household) {
+        update({
+          id,
+          patch: {
+            ...patch,
+            attendance: attendanceForInvite(household.invitedSubEventIds, patch.rsvp),
+          },
+        });
+        return;
+      }
+      update({ id, patch });
+    },
+    [guests, households, update],
+  );
   const onRemove = useCallback((id: string) => remove(id), [remove]);
 
   const filtered = useMemo(() => {
@@ -50,7 +72,7 @@ export function GuestsTab({ wedding }: { wedding: Wedding }) {
     });
   }, [guests, lens, bOnly, deferredQuery]);
 
-  const households = useMemo(() => [...new Set(guests.map((g) => g.household))].sort(), [guests]);
+  const householdNames = useMemo(() => [...new Set(guests.map((g) => g.household))].sort(), [guests]);
   const party = guests.filter((g) => g.role.trim());
 
   const counts = {
@@ -61,15 +83,18 @@ export function GuestsTab({ wedding }: { wedding: Wedding }) {
     both: guests.filter((g) => g.side === "both").length,
   };
 
-  const addButton = <AddGuestButton wedding={wedding} sideLabel={sideLabel} households={households} />;
+  const addButton = <AddGuestButton wedding={wedding} sideLabel={sideLabel} households={householdNames} />;
 
   if (guests.length === 0) {
     return (
-      <EmptyState title="No guests yet" action={addButton}>
-        {plan === "pro"
-          ? `Add the couple’s guests by household — about ${wedding.guestEstimate} expected.`
-          : `Add your guests by household — you’re expecting about ${wedding.guestEstimate}.`}
-      </EmptyState>
+      <div className="grid gap-4">
+        <GuestRsvpShare weddingId={wedding.id} />
+        <EmptyState title="No guests yet" action={addButton}>
+          {plan === "pro"
+            ? `Add the couple’s guests by household — about ${wedding.guestEstimate} expected.`
+            : `Add your guests by household — you’re expecting about ${wedding.guestEstimate}.`}
+        </EmptyState>
+      </div>
     );
   }
 
@@ -78,6 +103,7 @@ export function GuestsTab({ wedding }: { wedding: Wedding }) {
 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-6">
+      <GuestRsvpShare weddingId={wedding.id} />
       {/* Hero — where the RSVPs stand */}
       <section className="rounded-xl bg-card px-5 py-4 elevate">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -178,6 +204,8 @@ export function GuestsTab({ wedding }: { wedding: Wedding }) {
           <GuestTable guests={filtered} sideLabel={sideLabel} onPatch={onPatch} onRemove={onRemove} />
         )}
       </section>
+
+      <RsvpRollups weddingId={wedding.id} events={subEvents} households={households} guests={guests} />
 
       <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <Panel title="Wedding party" subtitle={party.length ? `${party.length} people` : undefined}>

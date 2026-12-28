@@ -12,6 +12,7 @@ import type {
   Email,
   Gratuity,
   Guest,
+  Household,
   MealChoice,
   Payment,
   Plan,
@@ -26,7 +27,8 @@ import type {
   VendorCategory,
   Wedding,
 } from "./types";
-import { blankApproval } from "./types";
+import { DEFAULT_MEAL_OPTIONS, blankApproval, blankGuestRsvp } from "./types";
+import { attendanceForInvite, blankHousehold, formatDietary, inviteCodeFrom } from "~/lib/rsvp";
 import { plannerFee, splitAmount, splitContract, suggestedTip } from "~/lib/finance";
 import { jurisdictionOf, subEventKindForBudgetLine, subEventKindForSegment, subEventKindForVendor } from "~/lib/wedding";
 
@@ -383,6 +385,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
     tasks: [],
     timeline: [],
     guests: [],
+    households: [],
     roomBlocks: [],
     appointments: [],
     emails: [],
@@ -413,6 +416,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
       date: wDate ? iso(wDate) : null,
       venueId: venue?.id ?? null,
       ceremonyVenueId: ceremonyVenue?.id ?? venue?.id ?? null,
+      mealOptions: [...DEFAULT_MEAL_OPTIONS],
       createdAt: iso(created),
     };
     t.weddings.push(w);
@@ -462,6 +466,36 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
         date: w.date,
         time: atOffset(330),
         location: "Front drive",
+      });
+    }
+    // The two demo weddings used to try household RSVP also carry the rest of the weekend.
+    const rsvpDemo = w.title === "Camila & Andrés" || w.title === "Ana & Luis";
+    if (rsvpDemo) {
+      subEventRows.unshift(
+        {
+          id: id("sub"),
+          weddingId: w.id,
+          kind: "welcome",
+          date: iso(addDays(wDate, -2)),
+          time: "19:00",
+          location: venueName || "Welcome drinks",
+        },
+        {
+          id: id("sub"),
+          weddingId: w.id,
+          kind: "rehearsal",
+          date: iso(addDays(wDate, -1)),
+          time: "17:00",
+          location: w.ceremonyType === "catholic" ? "Parish" : venueName || "Ceremony site",
+        },
+      );
+      subEventRows.push({
+        id: id("sub"),
+        weddingId: w.id,
+        kind: "brunch",
+        date: iso(addDays(wDate, 1)),
+        time: "11:00",
+        location: venueName || "Brunch",
       });
     }
     t.subEvents.push(...subEventRows);
@@ -720,6 +754,7 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
           role: roleIdx < ROLES.length && !isChild && list === "A" && rand() < 0.15 ? ROLES[roleIdx++] : "",
           table: attending && daysOut < 21 ? 1 + Math.floor(made / tableSize) : null,
           email: i === 0 ? `${last.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")}${made}@mail.example` : "",
+          ...blankGuestRsvp(),
         };
         if (size > 1) g.household = `The ${last} family`;
         else g.household = `${g.firstName} ${g.lastName}`;
@@ -727,6 +762,9 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
         made++;
       }
     }
+
+    attachHouseholds(t, w.id);
+    if (rsvpDemo) seedDemoHouseholds(t, w, subEventRows);
 
     /* room block */
     if (spec.roomBlock) {
@@ -846,6 +884,189 @@ function build(plan: Plan, specs: WeddingSpec[], vendorSeeds: VendorSeed[], toda
   return { workspace: null as never, tables: t };
 }
 
+/** Group this wedding's generated guests into household rows and copy the headline RSVP. */
+function attachHouseholds(t: Dataset["tables"], weddingId: string) {
+  const events = t.subEvents.filter((event) => event.weddingId === weddingId);
+  const eventIds = events.map((event) => event.id);
+  const used = new Set(t.households.filter((household) => household.weddingId === weddingId).map((household) => household.inviteCode));
+  const groups = new Map<string, Guest[]>();
+  for (const guest of t.guests.filter((row) => row.weddingId === weddingId && !row.householdId)) {
+    const list = groups.get(guest.household) ?? [];
+    list.push(guest);
+    groups.set(guest.household, list);
+  }
+  for (const [name, members] of groups) {
+    const household = blankHousehold({
+      id: id("hh"),
+      weddingId,
+      name,
+      inviteCode: inviteCodeFrom(name, used),
+      invitedSubEventIds: eventIds,
+      plusOneLimit: members.filter((guest) => guest.isPlusOne).length,
+      plusOneNamed: true,
+      childrenPolicy: members.some((guest) => guest.isChild) ? "allowed" : "adults_only",
+    });
+    t.households.push(household);
+    for (const guest of members) {
+      guest.householdId = household.id;
+      guest.attendance = attendanceForInvite(eventIds, guest.rsvp);
+      if (guest.dietary) guest.dietaryPresets = [];
+    }
+  }
+}
+
+/**
+ * Named households so every RSVP rule can be tried in one click:
+ * a couple invited everywhere, a solo guest with an unnamed plus-one, a solo
+ * guest with none, a family with children, and a household with dietary needs.
+ */
+function seedDemoHouseholds(t: Dataset["tables"], wedding: Wedding, events: SubEvent[]) {
+  const allIds = events.map((event) => event.id);
+  const familyIds = events.filter((event) => event.kind === "ceremony" || event.kind === "reception" || event.kind === "brunch").map((event) => event.id);
+  const side: Guest["side"] = "both";
+
+  const add = (
+    spec: {
+      name: string;
+      code: string;
+      hint: string;
+      invited: string[];
+      plusOneLimit: number;
+      plusOneNamed: boolean;
+      childrenPolicy: Household["childrenPolicy"];
+      childrenLimit: number | null;
+      members: Array<Partial<Guest> & Pick<Guest, "firstName" | "lastName">>;
+    },
+  ) => {
+    const used = new Set(t.households.filter((row) => row.weddingId === wedding.id).map((row) => row.inviteCode));
+    const inviteCode = used.has(spec.code) ? inviteCodeFrom(spec.code, used) : spec.code;
+    const household = blankHousehold({
+      id: id("hh"),
+      weddingId: wedding.id,
+      name: spec.name,
+      inviteCode,
+      invitedSubEventIds: spec.invited,
+      plusOneLimit: spec.plusOneLimit,
+      plusOneNamed: spec.plusOneNamed,
+      childrenPolicy: spec.childrenPolicy,
+      childrenLimit: spec.childrenLimit,
+      demoHint: spec.hint,
+    });
+    if (spec.members.some((member) => (member.rsvp ?? "pending") !== "pending")) {
+      household.lastSubmittedAt = `${wedding.date ?? "2026-01-01"}T12:00:00.000Z`;
+    }
+    t.households.push(household);
+    for (const member of spec.members) {
+      const rsvp = member.rsvp ?? "pending";
+      t.guests.push({
+        id: id("gst"),
+        weddingId: wedding.id,
+        household: spec.name,
+        householdId: household.id,
+        firstName: member.firstName,
+        lastName: member.lastName,
+        side,
+        list: "A",
+        rsvp,
+        meal: member.meal ?? null,
+        dietary: member.dietary ?? "",
+        isPlusOne: member.isPlusOne ?? false,
+        isChild: member.isChild ?? false,
+        role: member.role ?? "",
+        table: null,
+        email: member.email ?? "",
+        attendance: attendanceForInvite(spec.invited, rsvp),
+        dietaryPresets: member.dietaryPresets ?? [],
+        accessibility: member.accessibility ?? "",
+        age: member.age ?? null,
+      });
+    }
+  };
+
+  add({
+    name: "The Rivera couple",
+    code: "RIVERA",
+    hint: "Couple invited to every part of the weekend",
+    invited: allIds,
+    plusOneLimit: 0,
+    plusOneNamed: true,
+    childrenPolicy: "adults_only",
+    childrenLimit: null,
+    members: [
+      { firstName: "Elena", lastName: "Rivera", email: "elena.rivera@mail.example", rsvp: "attending", meal: "fish" },
+      { firstName: "Mateo", lastName: "Rivera", email: "mateo.rivera@mail.example", rsvp: "attending", meal: "beef" },
+    ],
+  });
+  add({
+    name: "Luis Soto",
+    code: "SOTO",
+    hint: "Solo guest — unnamed plus-one allowed",
+    invited: allIds,
+    plusOneLimit: 1,
+    plusOneNamed: false,
+    childrenPolicy: "adults_only",
+    childrenLimit: null,
+    members: [{ firstName: "Luis", lastName: "Soto", email: "luis.soto@mail.example" }],
+  });
+  add({
+    name: "Emma Chen",
+    code: "CHEN",
+    hint: "Solo guest — no plus-one",
+    invited: allIds,
+    plusOneLimit: 0,
+    plusOneNamed: true,
+    childrenPolicy: "adults_only",
+    childrenLimit: null,
+    members: [{ firstName: "Emma", lastName: "Chen", email: "emma.chen@mail.example" }],
+  });
+  add({
+    name: "The Morales family",
+    code: "MORALES",
+    hint: "Family with children — ceremony, reception, and brunch",
+    invited: familyIds,
+    plusOneLimit: 0,
+    plusOneNamed: true,
+    childrenPolicy: "allowed",
+    childrenLimit: 3,
+    members: [
+      { firstName: "Carmen", lastName: "Morales", email: "carmen.morales@mail.example" },
+      { firstName: "Diego", lastName: "Morales" },
+      { firstName: "Lucía", lastName: "Morales", isChild: true, age: 8 },
+      { firstName: "Pablo", lastName: "Morales", isChild: true, age: 5 },
+    ],
+  });
+  add({
+    name: "The Vega household",
+    code: "VEGA",
+    hint: "Dietary and accessibility needs",
+    invited: allIds,
+    plusOneLimit: 0,
+    plusOneNamed: true,
+    childrenPolicy: "adults_only",
+    childrenLimit: null,
+    members: [
+      {
+        firstName: "Rosa",
+        lastName: "Vega",
+        email: "rosa.vega@mail.example",
+        rsvp: "attending",
+        meal: "vegetarian",
+        dietaryPresets: ["nut_allergy", "gluten_free"],
+        dietary: formatDietary(["nut_allergy", "gluten_free"], "carries an epinephrine pen"),
+        accessibility: "Wheelchair — needs a ramp and an aisle seat",
+      },
+      {
+        firstName: "Héctor",
+        lastName: "Vega",
+        rsvp: "attending",
+        meal: "chicken",
+        dietaryPresets: ["shellfish"],
+        dietary: formatDietary(["shellfish"], ""),
+      },
+    ],
+  });
+}
+
 /* ---------- emails ------------------------------------------------------------------- */
 
 function addEmails(d: Dataset, today: Date, plan: Plan) {
@@ -961,7 +1182,7 @@ function proSpecs(): WeddingSpec[] {
   ): Omit<Wedding, "id" | "createdAt"> => ({
     title, ceremonyType, city, guestEstimate, budgetTarget, style,
     clientId: null, date: null, ceremonyTime: "17:00", venueId: null, ceremonyVenueId: null,
-    destination: false, importantNotes: "", rainPlan: "", ...extra,
+    destination: false, importantNotes: "", rainPlan: "", mealOptions: [...DEFAULT_MEAL_OPTIONS], ...extra,
   });
 
   const PR_FULL: Partial<Record<VendorCategory, string>> = {
@@ -1083,6 +1304,7 @@ function diySpecs(): WeddingSpec[] {
         style: "Hacienda rustic, coffee and gold",
         importantNotes: "Church at 4pm, then the hacienda. Abuela Gloria needs a seat close to the front with shade.",
         rainPlan: "The coffee barn at the hacienda holds everyone.",
+        mealOptions: [...DEFAULT_MEAL_OPTIONS],
       },
       vendors: {
         venue: "Hacienda Monte Alto", catering: "Sabor Isleño Catering", photography: "Luz de Tarde Photography",

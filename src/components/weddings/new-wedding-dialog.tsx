@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 import { useInsert, useInsertMany, useRows, useWorkspace } from "~/data/hooks";
 import { writeStarter } from "~/data/starter";
-import type { CeremonyType } from "~/data/types";
+import { DEFAULT_MEAL_OPTIONS, type CeremonyType } from "~/data/types";
 import { CEREMONY_LABEL } from "~/lib/wedding";
 import { parseAmount } from "~/components/wedding/wedding-helpers";
 
@@ -63,6 +63,7 @@ export function NewWeddingButton() {
       style: "",
       importantNotes: "",
       rainPlan: "",
+      mealOptions: [...DEFAULT_MEAL_OPTIONS],
       createdAt: new Date().toISOString().slice(0, 10),
     });
     const client = w.clientId ? (clients.find((c) => c.id === w.clientId) ?? null) : null;
